@@ -291,6 +291,10 @@ label,
 .btn.ghost {
   border-color: transparent;
 }
+.btn.icon {
+  align-self: stretch;
+  padding: 0 8px;
+}
 .btn.danger {
   color: var(--magenta);
 }
@@ -350,6 +354,14 @@ label,
 .labels span {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.labels .draft-badge {
+  text-decoration: none;
+  color: var(--danger);
+  border: 1px solid currentColor;
+  padding: 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 /* Chips (filters) */
@@ -417,6 +429,34 @@ span.chip {
   gap: 12px;
   margin-bottom: 24px;
 }
+.filter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.filter-label {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin: 36px 0 8px;
+}
+.pager .muted {
+  font-size: 0.8rem;
+}
+.cluster {
+  margin-bottom: 20px;
+}
+.cluster .add-row {
+  margin-bottom: 8px;
+}
 
 /* Recipe grid */
 .grid {
@@ -460,6 +500,16 @@ span.chip {
 }
 .img-placeholder.card-img {
   background: var(--border);
+}
+.default-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 12%;
+  box-sizing: border-box;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--c, var(--blue));
 }
 .card-body {
   display: flex;
@@ -839,4 +889,10 @@ span.chip {
 }
 .settings .field small {
   font-size: 0.72rem;
+}
+.broken-link {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
 }

@@ -1,47 +1,40 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { markdownPath } from '../lib/paths'
+import { RecipePicker } from '../components/RecipeBits'
+import { basename, markdownPath } from '../lib/paths'
 import { parseRecipe } from '../lib/recipe'
-import { useStore } from '../store'
+import { newRecipeMarkdown, stripPlaceholders } from '../lib/template'
+import { useStore, type Recipe } from '../store'
 import { recipeUrl } from '../routes'
-
-const NEW_RECIPE_TEMPLATE = `# 
-\`\`\`
-Vorbereitungszeit: 
-Zubereitungszeit: 
-Portionen: 
-Tags: 
-\`\`\`
-
-## Zutaten
-
-## Zubereitung
-
-## Notizen
-`
 
 export function RecipeEdit() {
   const { path } = useParams()
-  const { recipeMap, t, saveRecipe, addImage, deleteRecipe } = useStore()
+  const { recipes, recipeMap, t, saveRecipe, addImage, deleteRecipe, recipeTemplate } = useStore()
   const navigate = useNavigate()
   const existing = path ? recipeMap.get(path) : undefined
-  const [raw, setRaw] = useState(() => existing?.content ?? NEW_RECIPE_TEMPLATE)
+  const [fresh] = useState(() =>
+    newRecipeMarkdown(recipeTemplate, { ingredients: t('ingredients'), steps: t('steps'), notes: t('notes') }),
+  )
+  const [raw, setRaw] = useState(() => existing?.content ?? fresh.text)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [linkPicker, setLinkPicker] = useState(false)
   const editor = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const isNew = !existing
 
   useEffect(() => {
-    // Place the cursor after "# " in the new-recipe template.
+    // Place the cursor at the title of the new-recipe template.
     if (isNew) {
       editor.current?.focus()
-      editor.current?.setSelectionRange(2, 2)
+      editor.current?.setSelectionRange(fresh.cursor, fresh.cursor)
     }
-  }, [isNew])
+  }, [isNew, fresh])
 
   // Without an H1 the title comes from the file name, which new recipes don't have yet.
-  const currentDoc = () => parseRecipe(raw, existing?.path ?? '.md')
+  // Placeholder lines the user didn't fill in (e.g. "- INGREDIENT") are dropped from new recipes.
+  const currentDoc = () =>
+    existing ? parseRecipe(raw, existing.path) : parseRecipe(stripPlaceholders(raw, recipeTemplate), '.md')
 
   const insertAtCursor = (text: string) => {
     const el = editor.current
@@ -51,6 +44,25 @@ export function RecipeEdit() {
       const before = current.slice(0, start)
       return `${before}${before && !before.endsWith('\n') ? '\n' : ''}${text}\n${current.slice(end)}`
     })
+  }
+
+  const insertInline = (text: string) => {
+    const el = editor.current
+    const start = el?.selectionStart ?? raw.length
+    const end = el?.selectionEnd ?? raw.length
+    setRaw((current) => current.slice(0, start) + text + current.slice(end))
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(start + text.length, start + text.length)
+    })
+  }
+
+  const insertLink = (target: Recipe) => {
+    setLinkPicker(false)
+    // The file name is enough unless another recipe has the same one.
+    const name = basename(target.path).replace(/\.md$/i, '')
+    const unique = recipes.filter((r) => basename(r.path).replace(/\.md$/i, '').toLowerCase() === name.toLowerCase()).length === 1
+    insertInline(`[[${unique ? name : target.path.replace(/\.md$/i, '')}]]`)
   }
 
   const onImage = async (files: FileList | null) => {
@@ -92,6 +104,9 @@ export function RecipeEdit() {
           {t('cancel')}
         </button>
         <div className="spacer" />
+        <button type="button" className="btn" onClick={() => setLinkPicker(true)}>
+          {t('insertLink')}
+        </button>
         <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
           {t('insertImage')}
         </button>
@@ -114,6 +129,7 @@ export function RecipeEdit() {
         rows={28}
         spellCheck={false}
       />
+      {linkPicker && <RecipePicker onPick={insertLink} onClose={() => setLinkPicker(false)} />}
     </form>
   )
 }

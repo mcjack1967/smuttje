@@ -1,6 +1,25 @@
-import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { useStore } from '../store'
+
+const scrollPositions = new Map<string, number>()
+
+/** New pages start at the top; going back restores where you were. */
+function useScrollRestoration() {
+  const { key } = useLocation()
+  const navigationType = useNavigationType()
+  const currentKey = useRef(key)
+  useEffect(() => {
+    history.scrollRestoration = 'manual'
+    const onScroll = () => scrollPositions.set(currentKey.current, window.scrollY)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  useLayoutEffect(() => {
+    currentKey.current = key
+    window.scrollTo(0, navigationType === 'POP' ? (scrollPositions.get(key) ?? 0) : 0)
+  }, [key, navigationType])
+}
 
 function SyncBadge() {
   const { sync, pending, t, connect, syncNow, settings } = useStore()
@@ -59,6 +78,7 @@ function BurgerMenu() {
 
 export function Layout() {
   const { t } = useStore()
+  useScrollRestoration()
   return (
     <div className="app">
       <header className="topbar">

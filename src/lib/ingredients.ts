@@ -1,3 +1,5 @@
+import { stripLinks } from './links'
+
 export interface Ingredient {
   raw: string
   quantity?: number
@@ -106,7 +108,7 @@ export function parseIngredientList(markdown: string): Ingredient[] {
   const out: Ingredient[] = []
   for (const line of markdown.split('\n')) {
     const m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)
-    if (m) out.push(parseIngredient(m[1].replace(/\*\*|__/g, '')))
+    if (m) out.push(parseIngredient(stripLinks(m[1]).replace(/\*\*|__/g, '')))
   }
   return out
 }

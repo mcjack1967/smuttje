@@ -2,10 +2,12 @@ import { useStore, type Recipe } from '../store'
 import { useRecipeFilter, type RecipeSort } from './hooks'
 import { RecipeImage } from './Markdown'
 import { dirname } from '../lib/paths'
-import { getMeta, imageRefs } from '../lib/recipe'
+import { getMeta, imageRefs, isDraft } from '../lib/recipe'
+import { tagRows } from '../lib/tags'
 
 export function FilterBar({ filter, sortable }: { filter: ReturnType<typeof useRecipeFilter>; sortable?: boolean }) {
-  const { allTags, t } = useStore()
+  const { allTags, settings, t } = useStore()
+  const rows = tagRows(allTags, settings.tagClusters)
   const toggle = (tag: string) =>
     filter.setTags(filter.tags.includes(tag) ? filter.tags.filter((x) => x !== tag) : [...filter.tags, tag])
   return (
@@ -22,18 +24,27 @@ export function FilterBar({ filter, sortable }: { filter: ReturnType<typeof useR
           </label>
         )}
       </div>
-      {allTags.length > 0 && (
-        <div className="chips scroll">
-          <button className={`chip ${filter.tags.length === 0 ? 'active' : ''}`} onClick={() => filter.setTags([])}>
-            {t('allTags')}
-          </button>
-          {allTags.map((tag) => (
-            <button key={tag} className={`chip ${filter.tags.includes(tag) ? 'active' : ''}`} onClick={() => toggle(tag)}>
-              {tag}
-            </button>
-          ))}
-        </div>
-      )}
+      {rows.map(({ cluster, tags }) => {
+        const selected = filter.tags.filter((tag) => tags.includes(tag))
+        return (
+          <div key={cluster?.id ?? ''} className="filter-row">
+            {rows.length > 1 && <span className="filter-label">{cluster ? cluster.name || t('newCluster') : t('otherTags')}</span>}
+            <div className="chips scroll">
+              <button
+                className={`chip ${selected.length === 0 ? 'active' : ''}`}
+                onClick={() => filter.setTags(filter.tags.filter((tag) => !tags.includes(tag)))}
+              >
+                {t('allTags')}
+              </button>
+              {tags.map((tag) => (
+                <button key={tag} className={`chip ${filter.tags.includes(tag) ? 'active' : ''}`} onClick={() => toggle(tag)}>
+                  {tag}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -41,14 +52,16 @@ export function FilterBar({ filter, sortable }: { filter: ReturnType<typeof useR
 export function RecipeCard({ recipe, onClick }: { recipe: Recipe; onClick: () => void }) {
   const { t } = useStore()
   const prep = getMeta(recipe.doc, 'prepTime')
+  const wait = getMeta(recipe.doc, 'waitTime')
   const cook = getMeta(recipe.doc, 'cookTime')
   const servings = getMeta(recipe.doc, 'servings')
   return (
     <button className="card" onClick={onClick}>
-      <RecipeImage src={imageRefs(recipe.content)[0]} baseDir={dirname(recipe.path)} className="card-img" />
+      <RecipeImage src={imageRefs(recipe.content)[0]} baseDir={dirname(recipe.path)} className="card-img" fallback />
       <div className="card-body">
-        {recipe.tags.length > 0 && (
+        {(recipe.tags.length > 0 || isDraft(recipe.doc)) && (
           <div className="labels">
+            {isDraft(recipe.doc) && <span className="draft-badge">{t('draft')}</span>}
             {recipe.tags.map((tag) => (
               <span key={tag}>{tag}</span>
             ))}
@@ -56,8 +69,9 @@ export function RecipeCard({ recipe, onClick }: { recipe: Recipe; onClick: () =>
         )}
         <h3>{recipe.doc.title}</h3>
         <div className="meta-line">
-          {prep && <span>🔪 {prep}</span>}
-          {cook && <span>⏱ {cook}</span>}
+          {prep && <span title={t('prepTime')}>🔪 {prep}</span>}
+          {wait && <span title={t('waitTime')}>⏳ {wait}</span>}
+          {cook && <span title={t('cookTime')}>⏱ {cook}</span>}
           {servings && <span>🍽 {t('servingsShort', { n: servings })}</span>}
           <span title={t('cookedTimes', { n: recipe.cookCount })}>🍳 {recipe.cookCount}×</span>
         </div>

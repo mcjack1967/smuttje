@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Markdown, RecipeImage } from '../components/Markdown'
 import { toISODate } from '../lib/plan'
 import { dirname } from '../lib/paths'
-import { getMeta, servingsNumber, splitLeadImage, type SectionKind } from '../lib/recipe'
+import { getMeta, isDraft, servingsNumber, splitLeadImage, type SectionKind } from '../lib/recipe'
+import { share, shareText } from '../lib/share'
 import { useStore } from '../store'
 import { editUrl } from '../routes'
 
@@ -16,6 +17,7 @@ export function RecipeView() {
   const [date, setDate] = useState(() => toISODate(new Date()))
   const [servings, setServings] = useState<number>(() => (recipe && servingsNumber(recipe.doc)) || 2)
   const [added, setAdded] = useState(false)
+  const [shareNote, setShareNote] = useState('')
 
   if (!recipe) {
     return (
@@ -28,6 +30,7 @@ export function RecipeView() {
   const { doc } = recipe
   const baseDir = dirname(path)
   const prep = getMeta(doc, 'prepTime')
+  const wait = getMeta(doc, 'waitTime')
   const cook = getMeta(doc, 'cookTime')
   const servingsText = getMeta(doc, 'servings')
   const lead = splitLeadImage(doc.intro)
@@ -51,7 +54,25 @@ export function RecipeView() {
         <button className="btn" onClick={() => navigate(editUrl(path))}>
           {t('edit')}
         </button>
+        <button
+          className="btn icon"
+          aria-label={t('share')}
+          title={t('share')}
+          onClick={() =>
+            share(doc.title, shareText(recipe.content))
+              .then((r) => setShareNote(r === 'copied' ? t('copied') : ''))
+              .catch((e: unknown) => setShareNote(e instanceof Error ? e.message : String(e)))
+          }
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <circle cx="18" cy="5" r="2.5" />
+            <circle cx="6" cy="12" r="2.5" />
+            <circle cx="18" cy="19" r="2.5" />
+            <path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" />
+          </svg>
+        </button>
       </div>
+      {shareNote && <p className="notice">{shareNote}</p>}
 
       {planOpen && (
         <form
@@ -82,8 +103,9 @@ export function RecipeView() {
         </p>
       )}
 
-      {recipe.tags.length > 0 && (
+      {(recipe.tags.length > 0 || isDraft(doc)) && (
         <div className="labels">
+          {isDraft(doc) && <span className="draft-badge">{t('draft')}</span>}
           {recipe.tags.map((tag) => (
             <span key={tag}>{tag}</span>
           ))}
@@ -93,6 +115,7 @@ export function RecipeView() {
       {lead.image && <RecipeImage src={lead.image} baseDir={baseDir} alt={doc.title} className="recipe-hero" />}
       <div className="meta-line recipe-meta">
         {prep && <span title={t('prepTime')}>🔪 {prep}</span>}
+        {wait && <span title={t('waitTime')}>⏳ {wait}</span>}
         {cook && <span title={t('cookTime')}>⏱ {cook}</span>}
         {servingsText && <span title={t('servings')}>🍽 {t('servingsShort', { n: servingsText })}</span>}
         <span>🍳 {t('cookedTimes', { n: recipe.cookCount })}</span>

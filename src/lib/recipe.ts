@@ -2,7 +2,19 @@
 //
 // Expected format (keys/headings may be German or English):
 //
+//   <!--
+//   tags: [Hauptgericht, Vegan]
+//   serves: 2
+//   preperation_time: 10 min
+//   waiting_time: 0
+//   cooking_time: 20 min
+//   draft: false
+//   -->
 //   # Optional title (otherwise the filename is used)
+//
+// The older fenced block after the title (or YAML frontmatter) works too:
+//
+//   # Title
 //   ```
 //   Vorbereitungszeit: 10 min
 //   Zubereitungszeit: 20 min
@@ -18,7 +30,7 @@
 //
 // Unknown meta keys and sections are preserved on round-trip.
 
-export type MetaField = 'prepTime' | 'cookTime' | 'servings' | 'tags'
+export type MetaField = 'prepTime' | 'waitTime' | 'cookTime' | 'servings' | 'tags' | 'draft'
 export type SectionKind = 'ingredients' | 'steps' | 'notes' | 'other'
 
 export interface MetaEntry {
@@ -35,24 +47,28 @@ export interface Section {
 export interface RecipeDoc {
   title: string
   hasTitleHeading: boolean
-  metaFormat: 'fence' | 'frontmatter'
+  metaFormat: 'fence' | 'frontmatter' | 'comment'
   meta: MetaEntry[]
   intro: string
   sections: Section[]
 }
 
 const META_ALIASES: Record<MetaField, string[]> = {
-  prepTime: ['vorbereitungszeit', 'vorbereitung', 'prep time', 'preparation time', 'prep', 'preptime'],
-  cookTime: ['zubereitungszeit', 'kochzeit', 'garzeit', 'backzeit', 'cook time', 'cooking time', 'cooktime'],
+  prepTime: ['vorbereitungszeit', 'vorbereitung', 'prep time', 'preparation time', 'prep', 'preptime', 'preperation_time', 'preparation_time', 'prep_time'],
+  waitTime: ['wartezeit', 'ruhezeit', 'waiting time', 'wait time', 'waiting_time', 'wait_time'],
+  cookTime: ['zubereitungszeit', 'kochzeit', 'garzeit', 'backzeit', 'cook time', 'cooking time', 'cooktime', 'cooking_time', 'cook_time'],
   servings: ['portionen', 'personen', 'serves', 'servings', 'portions', 'yield'],
   tags: ['tags', 'kategorien', 'kategorie', 'categories', 'category'],
+  draft: ['draft', 'entwurf'],
 }
 
 const DEFAULT_META_KEYS: Record<MetaField, string> = {
   prepTime: 'Vorbereitungszeit',
+  waitTime: 'Wartezeit',
   cookTime: 'Zubereitungszeit',
   servings: 'Portionen',
   tags: 'Tags',
+  draft: 'Entwurf',
 }
 
 const SECTION_ALIASES: Record<Exclude<SectionKind, 'other'>, string[]> = {
@@ -95,10 +111,11 @@ function parseMetaLines(lines: string[]): MetaEntry[] | null {
     }
     const m = line.match(/^([^:]+):\s*(.*)$/)
     if (!m) return null
+    const unquote = (v: string) => v.trim().replace(/^["'](.*)["']$/, '$1')
     let value = m[2].trim()
     const arr = value.match(/^\[(.*)\]$/)
-    if (arr) value = arr[1]
-    const entry = { key: m[1].trim(), value: value.replace(/^["']|["']$/g, '') }
+    if (arr) value = arr[1].split(',').map(unquote).filter(Boolean).join(', ')
+    const entry = { key: m[1].trim(), value: unquote(value) }
     entries.push(entry)
     listTarget = value === '' ? entry : null
   }
@@ -147,6 +164,17 @@ export function parseRecipe(markdown: string, path: string): RecipeDoc {
       doc.hasTitleHeading = true
       continue
     }
+    if (!metaFound && line.trim() === '<!--') {
+      const end = lines.findIndex((l, j) => j > i && l.trim() === '-->')
+      const meta = end > 0 ? parseMetaLines(lines.slice(i + 1, end)) : null
+      if (meta && meta.length > 0) {
+        doc.meta = meta
+        doc.metaFormat = 'comment'
+        metaFound = true
+        i = end
+        continue
+      }
+    }
     if (!metaFound && /^```\s*\w*\s*$/.test(line.trim())) {
       const end = lines.findIndex((l, j) => j > i && l.trim().startsWith('```'))
       if (end > 0) {
@@ -187,6 +215,12 @@ export function parseRecipe(markdown: string, path: string): RecipeDoc {
 
 export function serializeRecipe(doc: RecipeDoc): string {
   const out: string[] = []
+  if (doc.metaFormat === 'comment') {
+    // Keep every key (also empty ones) so files stay in the shape of the template.
+    const line = (m: MetaEntry) =>
+      metaFieldOf(m.key) === 'tags' ? `${m.key}: [${splitTags(m.value).join(', ')}]` : `${m.key}: ${m.value.trim()}`
+    out.push('<!--', ...doc.meta.map(line), '-->')
+  }
   const metaLines = doc.meta.filter((m) => m.value.trim() !== '').map((m) => `${m.key}: ${m.value.trim()}`)
   if (doc.metaFormat === 'frontmatter' && metaLines.length) out.push('---', ...metaLines, '---')
   if (doc.hasTitleHeading) out.push(`# ${doc.title}`)
@@ -200,8 +234,14 @@ export function serializeRecipe(doc: RecipeDoc): string {
   return out.join('\n').trim() + '\n'
 }
 
+/** Meta value; template defaults like `0` count as empty. */
 export function getMeta(doc: RecipeDoc, field: MetaField): string {
-  return doc.meta.find((m) => metaFieldOf(m.key) === field)?.value ?? ''
+  const value = doc.meta.find((m) => metaFieldOf(m.key) === field)?.value.trim() ?? ''
+  return value === '0' ? '' : value
+}
+
+export function isDraft(doc: RecipeDoc): boolean {
+  return /^(true|yes|ja|1)$/i.test(getMeta(doc, 'draft'))
 }
 
 export function setMeta(doc: RecipeDoc, field: MetaField, value: string): RecipeDoc {

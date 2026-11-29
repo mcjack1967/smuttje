@@ -9,6 +9,8 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // registered in main.tsx, except in the desktop app (app:// can't use service workers)
+      injectRegister: false,
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'Rezepte',

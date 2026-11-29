@@ -7,6 +7,8 @@ import { buildShoppingList, uid, type MealPlan, type MealPlanEntry, type Shoppin
 import { basename, dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
 import { downloadImage, syncWithDrive, type DocName } from './lib/sync'
+import type { TagCluster } from './lib/tags'
+import { templateMarkdown } from './lib/template'
 
 export interface Recipe {
   path: string
@@ -23,7 +25,15 @@ export interface Settings {
   clientId: string
   folderId: string
   folderName: string
+  /** Client secret of the Google "Desktop app" OAuth client (desktop app only) */
+  clientSecret: string
+  pageSize: PageSize
+  tagClusters: TagCluster[]
 }
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const PAGE_SIZES = [10, 20, 50] as const
+export type PageSize = (typeof PAGE_SIZES)[number]
 
 export type SyncStatus = 'local' | 'signedOut' | 'idle' | 'syncing' | 'error' | 'offline'
 
@@ -42,6 +52,9 @@ function loadSettings(): Settings {
     clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
     folderId: '',
     folderName: '',
+    clientSecret: '',
+    pageSize: 20,
+    tagClusters: [],
   }
   try {
     const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>
@@ -76,6 +89,7 @@ function useStoreImpl() {
   const [records, setRecords] = useState<RecipeRecord[]>([])
   const [mealPlan, setMealPlan] = useState<MealPlan>({ entries: [] })
   const [shopping, setShoppingState] = useState<ShoppingList>({ items: [] })
+  const [recipeTemplate, setRecipeTemplate] = useState(() => templateMarkdown(undefined))
   const [loaded, setLoaded] = useState(false)
   const [sync, setSync] = useState<SyncState>({ status: 'local', conflicts: [] })
   const syncing = useRef(false)
@@ -90,10 +104,16 @@ function useStoreImpl() {
 
   const reload = useCallback(async () => {
     const d = await db()
-    const [recs, plan, shop] = await Promise.all([d.getAll('recipes'), d.get('docs', 'mealplan'), d.get('docs', 'shopping')])
+    const [recs, plan, shop, template] = await Promise.all([
+      d.getAll('recipes'),
+      d.get('docs', 'mealplan'),
+      d.get('docs', 'shopping'),
+      d.get('docs', 'recipe-template'),
+    ])
     setRecords(recs)
     setMealPlan((plan?.data as MealPlan) ?? { entries: [] })
     setShoppingState((shop?.data as ShoppingList) ?? { items: [] })
+    setRecipeTemplate(templateMarkdown(template?.data))
     setLoaded(true)
   }, [])
 
@@ -136,7 +156,7 @@ function useStoreImpl() {
       }
       syncing.current = true
       try {
-        const token = await getToken(s.clientId, interactive)
+        const token = await getToken(s, interactive)
         if (!token) {
           setSync((p) => ({ ...p, status: 'signedOut' }))
           return
@@ -191,7 +211,7 @@ function useStoreImpl() {
       setSettings(next)
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
       if (patch.clientId) preloadGoogleScript().catch(() => {})
-      if (patch.folderId !== undefined || patch.clientId !== undefined) void runSync(false)
+      if (patch.folderId !== undefined || patch.clientId !== undefined || patch.clientSecret !== undefined) void runSync(false)
     },
     [runSync],
   )
@@ -199,7 +219,7 @@ function useStoreImpl() {
   const connect = useCallback(() => runSync(true), [runSync])
 
   const getAccessToken = useCallback(
-    (interactive: boolean) => getToken(settingsRef.current.clientId, interactive),
+    (interactive: boolean) => getToken(settingsRef.current, interactive),
     [],
   )
 
@@ -429,6 +449,7 @@ function useStoreImpl() {
     shopping,
     updateShopping,
     generateShopping,
+    recipeTemplate,
     resetLocal,
   }
 }

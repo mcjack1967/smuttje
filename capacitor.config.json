@@ -1,0 +1,10 @@
+{
+  "appId": "de.recipes.app",
+  "appName": "Rezepte",
+  "webDir": "dist",
+  "plugins": {
+    "SocialLogin": {
+      "providers": { "google": true, "facebook": false, "apple": false, "twitter": false }
+    }
+  }
+}

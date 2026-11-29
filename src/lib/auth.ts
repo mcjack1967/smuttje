@@ -1,8 +1,7 @@
 // Google OAuth via Google Identity Services (browser token flow).
 //
-// NOTE for Android (Capacitor): Google blocks OAuth inside embedded WebViews, so
-// in the native app a plugin providing an access token must be plugged in via
-// `setTokenProvider` (see README).
+// Google blocks OAuth inside embedded browsers, so the Android app (nativeAuth.ts)
+// and the desktop app (desktopAuth.ts) replace this provider via `setTokenProvider`.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare global {
@@ -19,7 +18,13 @@ interface StoredToken {
   expiresAt: number
 }
 
-export type TokenProvider = (clientId: string, interactive: boolean) => Promise<string | null>
+export interface OAuthClient {
+  clientId: string
+  /** Only used by the desktop app's OAuth client */
+  clientSecret: string
+}
+
+export type TokenProvider = (client: OAuthClient, interactive: boolean) => Promise<string | null>
 
 let scriptPromise: Promise<void> | null = null
 
@@ -60,7 +65,7 @@ export function hasValidToken(): boolean {
   return readToken() !== null
 }
 
-const gisTokenProvider: TokenProvider = async (clientId, interactive) => {
+const gisTokenProvider: TokenProvider = async ({ clientId }, interactive) => {
   const cached = readToken()
   if (cached) return cached.token
   if (!interactive) return null
@@ -82,18 +87,25 @@ const gisTokenProvider: TokenProvider = async (clientId, interactive) => {
   })
 }
 
-let provider: TokenProvider = gisTokenProvider
-
-export function setTokenProvider(p: TokenProvider) {
-  provider = p
+export function readCachedToken(): string | null {
+  return readToken()?.token ?? null
 }
 
-export function getToken(clientId: string, interactive: boolean) {
-  return provider(clientId, interactive)
+let provider: TokenProvider = gisTokenProvider
+let onRevoke: (() => void) | null = null
+
+export function setTokenProvider(p: TokenProvider, revokeHandler?: () => void) {
+  provider = p
+  onRevoke = revokeHandler ?? null
+}
+
+export function getToken(client: OAuthClient, interactive: boolean) {
+  return provider(client, interactive)
 }
 
 export function revoke() {
   const t = readToken()
   clearToken()
+  if (onRevoke) return onRevoke()
   if (t && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(t.token, () => {})
 }

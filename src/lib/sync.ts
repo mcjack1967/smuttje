@@ -3,7 +3,8 @@ import { Drive, type RemoteEntry } from './drive'
 import { basename, dirname } from './paths'
 
 export const APP_DIR = '.recipe-app'
-export const DOC_NAMES = ['mealplan', 'shopping'] as const
+// recipe-template is only edited in Drive; the app never marks it dirty, so it's download-only.
+export const DOC_NAMES = ['mealplan', 'shopping', 'recipe-template'] as const
 export type DocName = (typeof DOC_NAMES)[number]
 
 export interface SyncResult {
@@ -114,7 +115,7 @@ export async function syncWithDrive(token: string, folderId: string): Promise<Sy
     }
   }
 
-  // 5. App documents (meal plan, shopping list). Local changes win.
+  // 5. App documents (meal plan, shopping list, recipe template). Local changes win.
   for (const name of DOC_NAMES) {
     const path = `${APP_DIR}/${name}.json`
     const r = remote.get(path)

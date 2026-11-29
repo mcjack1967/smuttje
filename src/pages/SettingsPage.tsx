@@ -1,14 +1,66 @@
 import { useRef, useState } from 'react'
 import type { Language } from '../i18n'
 import { hasValidToken } from '../lib/auth'
+import { isDesktop } from '../lib/desktopAuth'
 import { Drive, parseFolderId, type DriveFile } from '../lib/drive'
-import { useStore } from '../store'
+import { uid } from '../lib/plan'
+import type { TagCluster } from '../lib/tags'
+import { PAGE_SIZES, useStore, type PageSize } from '../store'
+
+function TagClusters() {
+  const { t, settings, updateSettings, allTags } = useStore()
+  const clusters = settings.tagClusters
+  const save = (next: TagCluster[]) => updateSettings({ tagClusters: next })
+  const update = (id: string, patch: Partial<TagCluster>) => save(clusters.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  const toggle = (cluster: TagCluster, tag: string) =>
+    update(cluster.id, { tags: cluster.tags.includes(tag) ? cluster.tags.filter((x) => x !== tag) : [...cluster.tags, tag] })
+
+  return (
+    <section className="panel">
+      <h2>{t('tagClusters')}</h2>
+      <p className="muted">{t('tagClustersHint')}</p>
+      {clusters.map((cluster) => {
+        // A tag belongs to at most one group, so hide tags already taken by others.
+        const taken = new Set(clusters.filter((c) => c.id !== cluster.id).flatMap((c) => c.tags))
+        const available = allTags.filter((tag) => !taken.has(tag))
+        return (
+          <div key={cluster.id} className="cluster">
+            <div className="add-row">
+              <input
+                value={cluster.name}
+                placeholder={t('clusterName')}
+                aria-label={t('clusterName')}
+                onChange={(e) => update(cluster.id, { name: e.target.value })}
+              />
+              <button className="btn danger" onClick={() => save(clusters.filter((c) => c.id !== cluster.id))}>
+                {t('delete')}
+              </button>
+            </div>
+            <div className="chips">
+              {available.map((tag) => (
+                <button key={tag} className={`chip ${cluster.tags.includes(tag) ? 'active' : ''}`} onClick={() => toggle(cluster, tag)}>
+                  {tag}
+                </button>
+              ))}
+              {available.length === 0 && <small className="muted">{t('noTagsYet')}</small>}
+            </div>
+          </div>
+        )
+      })}
+      <button className="btn" onClick={() => save([...clusters, { id: uid(), name: '', tags: [] }])}>
+        + {t('addCluster')}
+      </button>
+    </section>
+  )
+}
 
 export function SettingsPage() {
   const store = useStore()
   const { t, settings, updateSettings, sync, pending, connect, disconnect, syncNow, getAccessToken, importFiles, resetLocal } =
     store
   const [clientId, setClientId] = useState(settings.clientId)
+  const [clientSecret, setClientSecret] = useState(settings.clientSecret)
+  const desktop = isDesktop()
   const [folderInput, setFolderInput] = useState('')
   const [folders, setFolders] = useState<DriveFile[] | null>(null)
   const [message, setMessage] = useState('')
@@ -81,20 +133,44 @@ export function SettingsPage() {
             <option value="en">English</option>
           </select>
         </label>
+        <label className="field">
+          {t('pageSize')}
+          <select value={settings.pageSize} onChange={(e) => updateSettings({ pageSize: Number(e.target.value) as PageSize })}>
+            {PAGE_SIZES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
       </section>
+
+      <TagClusters />
 
       <section className="panel">
         <h2>{t('googleDrive')}</h2>
         <label className="field">
-          {t('clientId')}
+          {desktop ? t('clientIdDesktop') : t('clientId')}
           <input
             value={clientId}
             placeholder="1234-abc.apps.googleusercontent.com"
             onChange={(e) => setClientId(e.target.value)}
             onBlur={() => clientId !== settings.clientId && updateSettings({ clientId: clientId.trim() })}
           />
-          <small className="muted">{t('clientIdHint')}</small>
+          <small className="muted">{desktop ? t('clientIdDesktopHint') : t('clientIdHint')}</small>
         </label>
+        {desktop && (
+          <label className="field">
+            {t('clientSecret')}
+            <input
+              type="password"
+              value={clientSecret}
+              autoComplete="off"
+              onChange={(e) => setClientSecret(e.target.value)}
+              onBlur={() => clientSecret !== settings.clientSecret && updateSettings({ clientSecret: clientSecret.trim() })}
+            />
+          </label>
+        )}
 
         {settings.clientId && (
           <div className="toolbar">

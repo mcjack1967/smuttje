@@ -29,3 +29,6 @@ dist-ssr
 
 # Capacitor native projects build output
 android/app/build
+
+# Electron build output
+release
