@@ -3,7 +3,17 @@ import { translate, type Language, type TKey } from './i18n'
 import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/auth'
 import { clearAll, db, imageData, type RecipeRecord } from './lib/db'
 import { AuthError } from './lib/drive'
-import { buildShoppingList, uid, type MealPlan, type MealPlanEntry, type ShoppingList } from './lib/plan'
+import {
+  buildShoppingList,
+  collectPlanRecipes,
+  normalizeShopping,
+  prunePastEntries,
+  toISODate,
+  uid,
+  type MealPlan,
+  type MealPlanEntry,
+  type ShoppingList,
+} from './lib/plan'
 import { basename, dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
 import { downloadImage, syncWithDrive, type DocName } from './lib/sync'
@@ -112,7 +122,7 @@ function useStoreImpl() {
     ])
     setRecords(recs)
     setMealPlan((plan?.data as MealPlan) ?? { entries: [] })
-    setShoppingState((shop?.data as ShoppingList) ?? { items: [] })
+    setShoppingState(normalizeShopping(shop?.data as ShoppingList | undefined))
     setRecipeTemplate(templateMarkdown(template?.data))
     setLoaded(true)
   }, [])
@@ -383,10 +393,18 @@ function useStoreImpl() {
 
   // ---- Meal plan & shopping --------------------------------------------------
 
+  /** Plans the recipe and the recipes it references (optional ones only after asking). */
   const addToPlan = useCallback(
-    (date: string, recipePath: string, servings: number) =>
-      updatePlan((p) => ({ entries: [...p.entries, { id: uid(), date, recipePath, servings }] })),
-    [updatePlan],
+    (date: string, recipePath: string, servings: number) => {
+      const recipe = recipeMap.get(recipePath)
+      const paths = recipe
+        ? collectPlanRecipes(recipe, recipes, (r, parent) =>
+            confirm(t('confirmAddOptional', { name: r.doc.title, parent: parent.doc.title })),
+          ).map((r) => r.path)
+        : [recipePath]
+      updatePlan((p) => ({ entries: [...p.entries, ...paths.map((path) => ({ id: uid(), date, recipePath: path, servings }))] }))
+    },
+    [recipeMap, recipes, t, updatePlan],
   )
 
   const updatePlanEntry = useCallback(
@@ -411,10 +429,22 @@ function useStoreImpl() {
     [saveDoc],
   )
 
+  /** Adds the meal plan entries in [from, to] (default: the whole plan) from today on to the shopping list. */
   const generateShopping = useCallback(
-    (from: string, to: string) => updateShopping((prev) => buildShoppingList(mealPlan, recipeMap, from, to, prev)),
+    (from = '', to = '9999-12-31') =>
+      updateShopping((prev) => buildShoppingList(mealPlan, recipeMap, from, to, toISODate(new Date()), prev)),
     [mealPlan, recipeMap, updateShopping],
   )
+
+  /** Removes shopping items that were only needed for past meals. */
+  const prunePastShopping = useCallback(() => {
+    const today = toISODate(new Date())
+    setShoppingState((prev) => {
+      const next = prunePastEntries(prev, today)
+      if (next !== prev) void saveDoc('shopping', next)
+      return next
+    })
+  }, [saveDoc])
 
   const resetLocal = useCallback(async () => {
     await clearAll()
@@ -449,6 +479,7 @@ function useStoreImpl() {
     shopping,
     updateShopping,
     generateShopping,
+    prunePastShopping,
     recipeTemplate,
     resetLocal,
   }

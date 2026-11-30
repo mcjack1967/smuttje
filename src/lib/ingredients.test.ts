@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateIngredients, formatItem, parseIngredient, parseIngredientList } from './ingredients'
+import { aggregateIngredients, formatItem, parseIngredient, parseIngredientList, stripParentheses } from './ingredients'
 
 describe('parseIngredient', () => {
   it.each([
@@ -34,5 +34,15 @@ describe('aggregateIngredients', () => {
     ])
     expect(items.map((i) => formatItem(i))).toEqual(['3 Eier', '1 kg Mehl', 'Salz'])
     expect(items.find((i) => i.name === 'Salz')?.sources).toEqual(['Brot', 'Kuchen'])
+  })
+})
+
+describe('stripParentheses', () => {
+  it.each([
+    ['2 Eier (Größe M)', '2 Eier'],
+    ['1 (große) Zwiebel (ca. 200 g (geschält)), gewürfelt', '1 Zwiebel, gewürfelt'],
+    ['(optional)', ''],
+  ])('%s', (line, expected) => {
+    expect(stripParentheses(line)).toBe(expected)
   })
 })

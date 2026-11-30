@@ -1,4 +1,6 @@
-import { aggregateIngredients, parseIngredientList } from './ingredients'
+import { ingredientLines, nameKey, parseIngredient, stripParentheses, toBaseUnit, type Ingredient } from './ingredients'
+import { recipeLinks, replaceLinks, resolveLink } from './links'
+import { dirname } from './paths'
 import { getSection, servingsNumber, type RecipeDoc } from './recipe'
 
 export interface MealPlanEntry {
@@ -12,22 +14,37 @@ export interface MealPlan {
   entries: MealPlanEntry[]
 }
 
+/** A meal plan entry an item is needed for. */
+export interface ShoppingSource {
+  recipe: string
+  entryId?: string
+  date?: string // YYYY-MM-DD
+  /** Amount needed for this entry, in the item's unit. */
+  quantity?: number
+}
+
 export interface ShoppingItem {
   id: string
   name: string
   quantity?: number
   unit?: string
   checked: boolean
-  sources: string[]
+  sources: ShoppingSource[]
   manual?: boolean
 }
 
 export interface ShoppingList {
   items: ShoppingItem[]
-  from?: string
-  to?: string
   /** Meal plan entries whose ingredients are already on the list. */
   addedEntries?: string[]
+  /** Date range of lists created before `addedEntries` existed. */
+  from?: string
+  to?: string
+}
+
+export interface PlanRecipe {
+  path: string
+  doc: RecipeDoc
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
@@ -63,49 +80,170 @@ export function isoWeek(d: Date): number {
   return Math.ceil(((t.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
 }
 
-const itemKey = (i: { name: string; unit?: string }) => `${i.name.toLowerCase()}|${i.unit ?? ''}`
+const itemKey = (i: { name: string; unit?: string; quantity?: number }) =>
+  `${nameKey(i.name)}|${i.unit ?? ''}|${i.quantity === undefined ? 'n' : 'q'}`
+
+/** Brings stored lists of older app versions into the current shape (sources as objects, g/ml units). */
+export function normalizeShopping(list?: Partial<ShoppingList> | null): ShoppingList {
+  const items = (list?.items ?? []).map((i) => ({
+    ...i,
+    ...toBaseUnit(i.quantity, i.unit),
+    sources: (i.sources ?? []).map((s: ShoppingSource | string) => (typeof s === 'string' ? { recipe: s } : s)),
+  }))
+  return { ...list, items }
+}
+
+/** Removes everything that was only needed for meals before `today`. Returns `list` itself if nothing changed. */
+export function prunePastEntries(list: ShoppingList, today: string): ShoppingList {
+  let changed = false
+  const items: ShoppingItem[] = []
+  for (const item of list.items) {
+    const past = item.sources.filter((s) => s.date && s.date < today)
+    if (past.length === 0) {
+      items.push(item)
+      continue
+    }
+    changed = true
+    const sources = item.sources.filter((s) => !past.includes(s))
+    if (sources.length === 0 && !item.manual) continue
+    const removed = past.reduce((sum, s) => sum + (s.quantity ?? 0), 0)
+    items.push({ ...item, sources, quantity: item.quantity !== undefined ? Math.max(0, item.quantity - removed) : undefined })
+  }
+  return changed ? { ...list, items } : list
+}
+
+const SUB_RECIPE = '\u0000'
+
+/** Shopping-relevant ingredients of a recipe: brackets are ignored, lines that link to other recipes are skipped. */
+export function shoppingIngredients(recipe: PlanRecipe, recipes: PlanRecipe[]): Ingredient[] {
+  const dir = dirname(recipe.path)
+  const out: Ingredient[] = []
+  for (const line of ingredientLines(getSection(recipe.doc, 'ingredients'))) {
+    const marked = replaceLinks(line, (href, text) => {
+      const link = resolveLink(href, dir, recipes)
+      return link.kind === 'recipe' && link.recipe ? SUB_RECIPE : text
+    })
+    const text = stripParentheses(marked.replace(/\*\*|__/g, ''))
+    // Sub-recipes are planned as their own meal plan entries.
+    if (!text || text.includes(SUB_RECIPE)) continue
+    out.push(parseIngredient(text))
+  }
+  return out
+}
+
+/** Recipes linked in the ingredients of `recipe`; `optional` if the line mentions "optional". */
+export function referencedRecipes<T extends PlanRecipe>(recipe: T, recipes: T[]): { recipe: T; optional: boolean }[] {
+  const out = new Map<string, { recipe: T; optional: boolean }>()
+  for (const line of ingredientLines(getSection(recipe.doc, 'ingredients'))) {
+    const optional = /optional/i.test(line)
+    for (const r of recipeLinks(line, dirname(recipe.path), recipes)) {
+      if (r.path === recipe.path) continue
+      const prev = out.get(r.path)
+      out.set(r.path, { recipe: r, optional: optional && (prev?.optional ?? true) })
+    }
+  }
+  return [...out.values()]
+}
 
 /**
- * Adds the ingredients of all plan entries within [from, to] to the shopping list.
- * Existing items are kept; entries that were already added are skipped, and new
- * quantities are merged into matching unchecked items.
+ * The recipe plus all recipes it references (recursively). For optional references
+ * `askOptional(recipe, parent)` decides whether they are included.
+ */
+export function collectPlanRecipes<T extends PlanRecipe>(
+  root: T,
+  recipes: T[],
+  askOptional: (recipe: T, parent: T) => boolean,
+): T[] {
+  const result = [root]
+  const seen = new Set([root.path])
+  const declined = new Set<string>()
+  const visit = (parent: T) => {
+    const refs = referencedRecipes(parent, recipes)
+    // Required references first, so an optional mention of the same recipe later doesn't ask.
+    refs.sort((a, b) => Number(a.optional) - Number(b.optional))
+    for (const { recipe, optional } of refs) {
+      if (seen.has(recipe.path) || (optional && declined.has(recipe.path))) continue
+      if (optional && !askOptional(recipe, parent)) {
+        declined.add(recipe.path)
+        continue
+      }
+      seen.add(recipe.path)
+      result.push(recipe)
+      visit(recipe)
+    }
+  }
+  visit(root)
+  return result
+}
+
+/**
+ * Adds the ingredients of all plan entries within [from, to] (but not before `today`)
+ * to the shopping list. Existing items are kept, items only needed for past meals are
+ * removed, entries that are already on the list are skipped, and new quantities are
+ * merged into matching unchecked items.
  */
 export function buildShoppingList(
   plan: MealPlan,
-  recipes: Map<string, { doc: RecipeDoc }>,
+  recipes: Map<string, PlanRecipe>,
   from: string,
   to: string,
+  today: string,
   previous?: ShoppingList,
 ): ShoppingList {
+  const prev = prunePastEntries(normalizeShopping(previous), today)
   // Lists created before `addedEntries` existed contain everything in their range.
   const legacy = (e: MealPlanEntry) =>
-    !previous?.addedEntries && !!previous?.from && !!previous.to && e.date >= previous.from && e.date <= previous.to
-  const added = new Set(previous?.addedEntries ?? plan.entries.filter(legacy).map((e) => e.id))
-  const inputs = []
-  for (const e of plan.entries) {
-    if (e.date < from || e.date > to || added.has(e.id)) continue
+    !prev.addedEntries && !!prev.from && !!prev.to && e.date >= prev.from && e.date <= prev.to
+  const added = new Set(prev.addedEntries ?? plan.entries.filter(legacy).map((e) => e.id))
+  for (const i of prev.items) for (const s of i.sources) if (s.entryId) added.add(s.entryId)
+
+  const all = [...recipes.values()]
+  const start = from > today ? from : today
+  const items = [...prev.items]
+  const created: ShoppingItem[] = []
+  const entries = plan.entries.filter((e) => e.date >= start && e.date <= to && !added.has(e.id))
+  for (const e of entries.sort((a, b) => a.date.localeCompare(b.date))) {
     added.add(e.id)
     const r = recipes.get(e.recipePath)
     if (!r) continue
     const base = servingsNumber(r.doc)
     const factor = base ? e.servings / base : 1
-    for (const ingredient of parseIngredientList(getSection(r.doc, 'ingredients'))) {
-      inputs.push({ ingredient, factor, source: r.doc.title })
+    for (const ing of shoppingIngredients(r, all)) {
+      const { quantity, unit } = toBaseUnit(ing.quantity !== undefined ? ing.quantity * factor : undefined, ing.unit)
+      const add = { name: ing.name, quantity, unit }
+      const source: ShoppingSource = { recipe: r.doc.title, entryId: e.id, date: e.date, quantity }
+      const matches = (x: ShoppingItem) => !x.checked && !x.manual && itemKey(x) === itemKey(add)
+      // Existing items keep their order, new ones are appended alphabetically.
+      const list = [items, created].find((l) => l.some(matches))
+      if (!list) {
+        created.push({ id: uid(), ...add, checked: false, sources: [source] })
+        continue
+      }
+      const i = list.findIndex(matches)
+      const x = list[i]
+      const same = x.sources.findIndex((s) => s.entryId === e.id)
+      const sources =
+        same < 0
+          ? [...x.sources, source]
+          : x.sources.map((s, j) => (j === same ? { ...s, quantity: sum(s.quantity, quantity) } : s))
+      list[i] = { ...x, quantity: sum(x.quantity, quantity), sources }
     }
   }
-  const items = [...(previous?.items ?? [])]
-  for (const a of aggregateIngredients(inputs)) {
-    const i = items.findIndex((x) => !x.checked && !x.manual && itemKey(x) === itemKey(a))
-    if (i < 0) {
-      items.push({ id: uid(), name: a.name, quantity: a.quantity, unit: a.unit, sources: a.sources, checked: false })
-      continue
-    }
-    const x = items[i]
-    items[i] = {
-      ...x,
-      quantity: x.quantity !== undefined || a.quantity !== undefined ? (x.quantity ?? 0) + (a.quantity ?? 0) : undefined,
-      sources: [...new Set([...x.sources, ...a.sources])],
-    }
+  created.sort((a, b) => a.name.localeCompare(b.name))
+
+  const current = new Set(plan.entries.filter((e) => e.date >= today).map((e) => e.id))
+  return { items: [...items, ...created], addedEntries: [...added].filter((id) => current.has(id)) }
+}
+
+const sum = (a?: number, b?: number) => (a !== undefined || b !== undefined ? (a ?? 0) + (b ?? 0) : undefined)
+
+/** Amount and meals of an item within [from, to] (open-ended if empty). Undated sources always count. */
+export function itemInRange(item: ShoppingItem, from: string, to: string): { quantity?: number; sources: ShoppingSource[] } {
+  const inRange = (s: ShoppingSource) => !s.date || ((!from || s.date >= from) && (!to || s.date <= to))
+  const outside = item.sources.filter((s) => !inRange(s))
+  const removed = outside.reduce((n, s) => n + (s.quantity ?? 0), 0)
+  return {
+    quantity: item.quantity !== undefined ? item.quantity - removed : undefined,
+    sources: item.sources.filter(inRange),
   }
-  return { items, from, to, addedEntries: [...added] }
 }

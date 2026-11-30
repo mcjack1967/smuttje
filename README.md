@@ -9,8 +9,8 @@ A web app (installable PWA, Android-ready via Capacitor) for viewing and editing
 - **Overview** with pagination (10/20/50 recipes per page, set in the settings) and a drawn default image for recipes without a photo
 - **Share** a recipe as text via the system share sheet (copied to the clipboard where sharing isn't supported)
 - **Recipe links**: `[[Pizzateig]]` or `[[Pizzateig|the dough]]` (by file name or title) and relative links like `[Teig](../Basis/Pizzateig.md)` open the other recipe; links to missing recipes are greyed out. The editor's *Link recipe* button inserts one
-- **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name
-- **Shopping list** built from the week's plan: ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Adding a week keeps existing items; meals already on the list aren't added twice
+- **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name. Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
+- **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, and items only needed for past meals are removed automatically
 - **Google Drive sync** of recipes, images, meal plan and shopping list across devices
 - **Offline first**: everything is stored in IndexedDB, and changes sync when you're back online
 - UI in **German / English**

@@ -1,36 +1,86 @@
 import { describe, expect, it } from 'vitest'
-import { buildShoppingList, type MealPlan } from './plan'
+import { buildShoppingList, collectPlanRecipes, itemInRange, prunePastEntries, type MealPlan } from './plan'
 import { parseRecipe } from './recipe'
 
 const recipe = (title: string, ingredients: string) => ({
+  path: `${title}.md`,
   doc: parseRecipe(`# ${title}\n\n## Zutaten\n${ingredients}\n`, `${title}.md`),
 })
-const recipes = new Map([
-  ['Omelett.md', recipe('Omelett', '- 2 Eier')],
-  ['Kuchen.md', recipe('Kuchen', '- 3 Eier\n- 200 g Mehl')],
-])
+const list = [
+  recipe('Omelett', '- 2 Eier (Größe M)\n- 1 Prise Salz (fein)'),
+  recipe('Kuchen', '- 3 Eier\n- 200 g Mehl'),
+  recipe('Pizza', '- 1 [[Pizzateig]]\n- 1 Dose Tomaten\n- [[Pesto]] (optional)'),
+  recipe('Pizzateig', '- 500 g Mehl'),
+  recipe('Pesto', '- 1 Bund Basilikum\n- [[Pizza]]'),
+]
+const recipes = new Map(list.map((r) => [r.path, r]))
 const entry = (id: string, date: string, recipePath: string) => ({ id, date, recipePath, servings: 0 })
+const TODAY = '2026-11-23'
+const summary = (items: { quantity?: number; unit?: string; name: string }[]) =>
+  items.map((i) => `${i.quantity ?? ''}${i.unit ?? ''} ${i.name}`.trim()).sort()
 
 describe('buildShoppingList', () => {
-  it('keeps existing items and adds each meal only once', () => {
+  it('keeps existing items, adds each meal only once and references recipe and date', () => {
     const week1: MealPlan = { entries: [entry('a', '2026-11-23', 'Omelett.md')] }
-    const first = buildShoppingList(week1, recipes, '2026-11-23', '2026-11-29', {
+    const first = buildShoppingList(week1, recipes, '2026-11-23', '2026-11-29', TODAY, {
       items: [{ id: 'm', name: 'Milch', checked: false, sources: [], manual: true }],
     })
     const plan: MealPlan = { entries: [...week1.entries, entry('b', '2026-11-30', 'Kuchen.md')] }
-    const second = buildShoppingList(plan, recipes, '2026-11-30', '2026-12-06', first)
-    const again = buildShoppingList(plan, recipes, '2026-11-23', '2026-12-06', second)
+    const second = buildShoppingList(plan, recipes, '2026-11-30', '2026-12-06', TODAY, first)
+    const again = buildShoppingList(plan, recipes, '2026-11-23', '2026-12-06', TODAY, second)
 
-    const summary = again.items.map((i) => `${i.quantity ?? ''}${i.unit ?? ''} ${i.name}`.trim())
-    expect(summary.sort()).toEqual(['200g Mehl', '5 Eier', 'Milch'])
-    expect(again.items.find((i) => i.name === 'Eier')?.sources).toEqual(['Omelett', 'Kuchen'])
+    expect(summary(again.items)).toEqual(['1Prise Salz', '200g Mehl', '5 Eier', 'Milch'])
+    expect(again.items.find((i) => i.name === 'Eier')?.sources).toEqual([
+      { recipe: 'Omelett', entryId: 'a', date: '2026-11-23', quantity: 2 },
+      { recipe: 'Kuchen', entryId: 'b', date: '2026-11-30', quantity: 3 },
+    ])
   })
 
   it('adds a separate item when the matching one is already ticked off', () => {
     const plan: MealPlan = { entries: [entry('a', '2026-11-23', 'Omelett.md'), entry('b', '2026-11-24', 'Kuchen.md')] }
-    const first = buildShoppingList({ entries: [plan.entries[0]] }, recipes, '2026-11-23', '2026-11-29')
-    first.items[0].checked = true
-    const eggs = buildShoppingList(plan, recipes, '2026-11-23', '2026-11-29', first).items.filter((i) => i.name === 'Eier')
+    const first = buildShoppingList({ entries: [plan.entries[0]] }, recipes, '2026-11-23', '2026-11-29', TODAY)
+    first.items.find((i) => i.name === 'Eier')!.checked = true
+    const eggs = buildShoppingList(plan, recipes, '2026-11-23', '2026-11-29', TODAY, first).items.filter(
+      (i) => i.name === 'Eier',
+    )
     expect(eggs.map((i) => [i.quantity, i.checked])).toEqual([[2, true], [3, false]])
+  })
+
+  it('skips past meals and removes items that were only needed for them', () => {
+    const plan: MealPlan = { entries: [entry('a', '2026-11-20', 'Omelett.md'), entry('b', '2026-11-25', 'Kuchen.md')] }
+    const old = buildShoppingList(plan, recipes, '', '9999-12-31', '2026-11-20')
+    expect(summary(old.items)).toEqual(['1Prise Salz', '200g Mehl', '5 Eier'])
+    const pruned = prunePastEntries(old, TODAY)
+    expect(summary(pruned.items)).toEqual(['200g Mehl', '3 Eier'])
+    expect(prunePastEntries(pruned, TODAY)).toBe(pruned)
+    expect(summary(buildShoppingList(plan, recipes, '', '9999-12-31', TODAY).items)).toEqual(['200g Mehl', '3 Eier'])
+  })
+
+  it('leaves out linked sub-recipes and sums units across meals', () => {
+    const plan: MealPlan = { entries: [entry('a', '2026-11-24', 'Pizza.md'), entry('b', '2026-11-24', 'Pizzateig.md')] }
+    const list = buildShoppingList(plan, recipes, '', '9999-12-31', TODAY, {
+      items: [{ id: 'x', name: 'Mehl', quantity: 0.5, unit: 'kg', checked: false, sources: ['Brot' as never] }],
+    })
+    expect(summary(list.items)).toEqual(['1000g Mehl', '1Dose Tomaten'])
+    expect(list.items[0].sources.map((s) => s.recipe)).toEqual(['Brot', 'Pizzateig'])
+  })
+})
+
+describe('itemInRange', () => {
+  it('only counts meals within the range', () => {
+    const plan: MealPlan = { entries: [entry('a', '2026-11-23', 'Omelett.md'), entry('b', '2026-11-30', 'Kuchen.md')] }
+    const eggs = buildShoppingList(plan, recipes, '', '9999-12-31', TODAY).items.find((i) => i.name === 'Eier')!
+    expect(itemInRange(eggs, '2026-11-30', '').quantity).toBe(3)
+    expect(itemInRange(eggs, '', '2026-11-29').sources.map((s) => s.recipe)).toEqual(['Omelett'])
+  })
+})
+
+describe('collectPlanRecipes', () => {
+  it('adds referenced recipes recursively and asks for optional ones', () => {
+    const asked: string[] = []
+    const ask = (answer: boolean) => (r: { doc: { title: string } }) => (asked.push(r.doc.title), answer)
+    expect(collectPlanRecipes(list[2], list, ask(false)).map((r) => r.doc.title)).toEqual(['Pizza', 'Pizzateig'])
+    expect(collectPlanRecipes(list[2], list, ask(true)).map((r) => r.doc.title)).toEqual(['Pizza', 'Pizzateig', 'Pesto'])
+    expect(asked).toEqual(['Pesto', 'Pesto'])
   })
 })

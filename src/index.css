@@ -853,6 +853,13 @@ span.chip {
   text-decoration: line-through;
   color: var(--muted);
 }
+.shopping-filter label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
 .shopping h3 {
   margin-top: 28px;
   font-size: 1.4rem;

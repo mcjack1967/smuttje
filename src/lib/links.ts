@@ -25,6 +25,26 @@ export function stripLinks(markdown: string): string {
     .replace(/(?<!!)\[([^\]]*)\]\((?!https?:|mailto:)[^)]*\)/g, '$1')
 }
 
+const MARKDOWN_LINK = /(?<!!)\[([^\]]*)\]\((?:<([^>]*)>|([^)\s]*))[^)]*\)/g
+
+/** Replaces every (wiki or markdown) link using `fn(href, text)`. */
+export function replaceLinks(markdown: string, fn: (href: string, text: string) => string): string {
+  return normalizeWikiLinks(markdown).replace(MARKDOWN_LINK, (_, text: string, angled?: string, plain?: string) =>
+    fn(angled ?? plain ?? '', text),
+  )
+}
+
+/** The existing recipes linked in `markdown`. */
+export function recipeLinks<T extends LinkTarget>(markdown: string, baseDir: string, recipes: T[]): T[] {
+  const out: T[] = []
+  replaceLinks(markdown, (href) => {
+    const link = resolveLink(href, baseDir, recipes)
+    if (link.kind === 'recipe' && link.recipe && !out.includes(link.recipe)) out.push(link.recipe)
+    return ''
+  })
+  return out
+}
+
 /**
  * What a link in a recipe points to: an external URL, or another recipe
  * (`recipe` is undefined if no such recipe exists).

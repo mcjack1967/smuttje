@@ -103,17 +103,39 @@ export function parseIngredient(line: string): Ingredient {
   return { raw, quantity, unit, name: rest || raw }
 }
 
-/** Extract ingredient lines (list items) from an ingredients markdown section. */
-export function parseIngredientList(markdown: string): Ingredient[] {
-  const out: Ingredient[] = []
+/** The raw text of the list items in an ingredients markdown section. */
+export function ingredientLines(markdown: string): string[] {
+  const out: string[] = []
   for (const line of markdown.split('\n')) {
     const m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)
-    if (m) out.push(parseIngredient(stripLinks(m[1]).replace(/\*\*|__/g, '')))
+    if (m) out.push(m[1])
   }
   return out
 }
 
-function nameKey(name: string): string {
+/** Extract ingredient lines (list items) from an ingredients markdown section. */
+export function parseIngredientList(markdown: string): Ingredient[] {
+  return ingredientLines(markdown).map((line) => parseIngredient(stripLinks(line).replace(/\*\*|__/g, '')))
+}
+
+/** Removes everything in round brackets, e.g. `2 Eier (Größe M)` -> `2 Eier`. */
+export function stripParentheses(text: string): string {
+  let prev
+  do {
+    prev = text
+    text = text.replace(/\([^()]*\)/g, ' ')
+  } while (text !== prev)
+  return text.replace(/\s+/g, ' ').replace(/\s+([,;.])/g, '$1').replace(/^[,;.\s]+|[,;\s]+$/g, '').trim()
+}
+
+/** Converts metric quantities to their base unit (g or ml) so they can be summed. */
+export function toBaseUnit(quantity: number | undefined, unit: string | undefined): { quantity?: number; unit?: string } {
+  const conv = unit ? CONVERSIONS[unit] : undefined
+  if (!conv) return { quantity, unit }
+  return { quantity: quantity !== undefined ? quantity * conv.factor : undefined, unit: conv.base }
+}
+
+export function nameKey(name: string): string {
   return name
     .toLowerCase()
     .replace(/\(.*?\)/g, '')
@@ -142,7 +164,8 @@ export function aggregateIngredients(
   return [...map.values()].map(prettifyUnit).sort((a, b) => a.name.localeCompare(b.name))
 }
 
-function prettifyUnit(item: AggregatedItem): AggregatedItem {
+/** Shows large g/ml amounts as kg/l. */
+export function prettifyUnit<T extends { quantity?: number; unit?: string }>(item: T): T {
   if (item.quantity === undefined) return item
   if (item.unit === 'g' && item.quantity >= 1000) return { ...item, quantity: item.quantity / 1000, unit: 'kg' }
   if (item.unit === 'ml' && item.quantity >= 1000) return { ...item, quantity: item.quantity / 1000, unit: 'l' }
