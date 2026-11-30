@@ -31,4 +31,4 @@ dist-ssr
 android/app/build
 
 # Electron build output
-release
+/release
