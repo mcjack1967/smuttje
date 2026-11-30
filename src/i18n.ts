@@ -104,6 +104,7 @@ const de = {
   clientIdDesktopHint: 'Client-ID und -Schlüssel eines OAuth-Clients vom Typ „Desktop-App“ aus der Google Cloud Console (siehe README).',
   clientSecret: 'Client-Schlüssel',
   insertLink: 'Rezept verlinken',
+  version: 'Version {version}',
 }
 
 export type TKey = keyof typeof de
@@ -214,6 +215,7 @@ const en: Record<TKey, string> = {
   clientIdDesktopHint: 'Client ID and secret of a "Desktop app" OAuth client from the Google Cloud Console (see README).',
   clientSecret: 'Client secret',
   insertLink: 'Link recipe',
+  version: 'Version {version}',
 }
 
 export type Language = 'de' | 'en'

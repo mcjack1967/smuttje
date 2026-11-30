@@ -125,4 +125,16 @@ describe('syncWithDrive', () => {
     expect(trashed).toEqual(['id-A.md'])
     expect(await d.getAllKeys('recipes')).toEqual([])
   })
+
+  it('uploads never-synced settings, but lets existing Drive settings win', async () => {
+    const d = await db()
+    await d.put('docs', { name: 'settings', data: { pageSize: 50 }, dirty: false })
+    await syncWithDrive('t', 'root')
+    expect(JSON.parse(remote.get('.recipe-app/settings.json')!.content as string)).toEqual({ pageSize: 50 })
+
+    await clearAll()
+    await d.put('docs', { name: 'settings', data: { pageSize: 10 }, dirty: false })
+    await syncWithDrive('t', 'root')
+    expect((await d.get('docs', 'settings'))?.data).toEqual({ pageSize: 50 })
+  })
 })

@@ -17,6 +17,7 @@ import {
 import { basename, dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
 import { downloadImage, syncWithDrive, type DocName } from './lib/sync'
+import { parseSyncedSettings, pickSyncedSettings, type PageSize } from './lib/settings'
 import type { TagCluster } from './lib/tags'
 import { templateMarkdown } from './lib/template'
 
@@ -42,8 +43,7 @@ export interface Settings {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const PAGE_SIZES = [10, 20, 50] as const
-export type PageSize = (typeof PAGE_SIZES)[number]
+export { PAGE_SIZES, type PageSize } from './lib/settings'
 
 export type SyncStatus = 'local' | 'signedOut' | 'idle' | 'syncing' | 'error' | 'offline'
 
@@ -55,6 +55,7 @@ export interface SyncState {
 }
 
 const SETTINGS_KEY = 'recipes.settings'
+const SYNCED_KEYS = ['language', 'pageSize', 'tagClusters'] as const
 
 function loadSettings(): Settings {
   const defaults: Settings = {
@@ -114,12 +115,24 @@ function useStoreImpl() {
 
   const reload = useCallback(async () => {
     const d = await db()
-    const [recs, plan, shop, template] = await Promise.all([
+    const [recs, plan, shop, template, synced] = await Promise.all([
       d.getAll('recipes'),
       d.get('docs', 'mealplan'),
       d.get('docs', 'shopping'),
       d.get('docs', 'recipe-template'),
+      d.get('docs', 'settings'),
     ])
+    if (synced) {
+      const next = { ...settingsRef.current, ...parseSyncedSettings(synced.data) }
+      if (JSON.stringify(next) !== JSON.stringify(settingsRef.current)) {
+        settingsRef.current = next
+        setSettings(next)
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
+      }
+    } else {
+      // Not dirty: Drive's settings win if they exist, otherwise these are uploaded.
+      await d.put('docs', { name: 'settings', data: pickSyncedSettings(settingsRef.current), dirty: false })
+    }
     setRecords(recs)
     setMealPlan((plan?.data as MealPlan) ?? { entries: [] })
     setShoppingState(normalizeShopping(shop?.data as ShoppingList | undefined))
@@ -214,16 +227,27 @@ function useStoreImpl() {
 
   // ---- Settings ------------------------------------------------------------
 
+  const saveDoc = useCallback(
+    async (name: DocName, data: unknown) => {
+      const d = await db()
+      const prev = await d.get('docs', name)
+      await d.put('docs', { ...prev, name, data, dirty: true })
+      scheduleSync()
+    },
+    [scheduleSync],
+  )
+
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
       const next = { ...settingsRef.current, ...patch }
       settingsRef.current = next
       setSettings(next)
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
+      if (SYNCED_KEYS.some((k) => k in patch)) void saveDoc('settings', pickSyncedSettings(next))
       if (patch.clientId) preloadGoogleScript().catch(() => {})
       if (patch.folderId !== undefined || patch.clientId !== undefined || patch.clientSecret !== undefined) void runSync(false)
     },
-    [runSync],
+    [runSync, saveDoc],
   )
 
   const connect = useCallback(() => runSync(true), [runSync])
@@ -249,16 +273,6 @@ function useStoreImpl() {
       candidate = path.replace(/\.md$/i, ` ${i}.md`)
     }
   }
-
-  const saveDoc = useCallback(
-    async (name: DocName, data: unknown) => {
-      const d = await db()
-      const prev = await d.get('docs', name)
-      await d.put('docs', { ...prev, name, data, dirty: true })
-      scheduleSync()
-    },
-    [scheduleSync],
-  )
 
   const updatePlan = useCallback(
     (fn: (p: MealPlan) => MealPlan) => {

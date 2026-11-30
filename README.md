@@ -5,13 +5,13 @@ A web app (installable PWA, Android-ready via Capacitor) for viewing and editing
 ## Features
 
 - **Recipes as Markdown**: view recipes and edit them directly as Markdown, with images inserted from camera/gallery (auto-resized, saved to `bilder/` next to the recipe)
-- **Tags** such as `Hauptgericht`, `Dessert`, `Italienisch`, `Vegan`, plus full-text search and filtering by tags. Tags can be grouped into **tag groups** in the settings (e.g. "Gang", "Küche"); each group gets its own filter row. Within a group any selected tag matches (OR), across groups and for ungrouped tags all must match (AND)
+- **Tags** such as `Hauptgericht`, `Dessert`, `Italienisch`, `Vegan`, plus full-text search and filtering by tags. Tags can be grouped into **tag groups** in the settings (e.g. "Gang", "Küche"); each group gets its own dropdown where several tags can be selected. Within a group any selected tag matches (OR), across groups and for ungrouped tags all must match (AND)
 - **Overview** with pagination (10/20/50 recipes per page, set in the settings) and a drawn default image for recipes without a photo
 - **Share** a recipe as text via the system share sheet (copied to the clipboard where sharing isn't supported)
 - **Recipe links**: `[[Pizzateig]]` or `[[Pizzateig|the dough]]` (by file name or title) and relative links like `[Teig](../Basis/Pizzateig.md)` open the other recipe; links to missing recipes are greyed out. The editor's *Link recipe* button inserts one
 - **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name. Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
 - **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, and items only needed for past meals are removed automatically
-- **Google Drive sync** of recipes, images, meal plan and shopping list across devices
+- **Google Drive sync** of recipes, images, meal plan, shopping list and settings across devices
 - **Offline first**: everything is stored in IndexedDB, and changes sync when you're back online
 - UI in **German / English**
 
@@ -88,6 +88,7 @@ Rezepte/                  ← the folder you selected
 └── .recipe-app/
     ├── mealplan.json
     ├── shopping.json
+    ├── settings.json          language, recipes per page, tag groups
     └── recipe-template.json   template for new recipes (edited in Drive only)
 ```
 
@@ -97,7 +98,8 @@ Rezepte/                  ← the folder you selected
 - If a recipe changed on two devices, the Drive version keeps the original name and the local version is saved as `Name (Konflikt …).md`.
 - Deleted recipes are moved to the Drive trash.
 - Images are downloaded only when needed and then cached.
-- For the meal plan and shopping list, the most recent local change wins.
+- For the meal plan, shopping list and settings, the most recent local change wins.
+- Settings are shared across devices, except the Google client ID/secret and the Drive folder: they're needed to reach Drive in the first place and differ between web and desktop app. A new device takes over the settings from Drive.
 
 ## Hosting
 

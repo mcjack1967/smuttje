@@ -261,6 +261,8 @@ export function SettingsPage() {
       </section>
 
       {message && <p className="notice">{message}</p>}
+
+      <p className="muted app-version">{t('version', { version: __APP_VERSION__ })}</p>
     </div>
   )
 }

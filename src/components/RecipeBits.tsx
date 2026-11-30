@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useStore, type Recipe } from '../store'
 import { useRecipeFilter, type RecipeSort } from './hooks'
 import { RecipeImage } from './Markdown'
@@ -8,8 +9,6 @@ import { tagRows } from '../lib/tags'
 export function FilterBar({ filter, sortable }: { filter: ReturnType<typeof useRecipeFilter>; sortable?: boolean }) {
   const { allTags, settings, t } = useStore()
   const rows = tagRows(allTags, settings.tagClusters)
-  const toggle = (tag: string) =>
-    filter.setTags(filter.tags.includes(tag) ? filter.tags.filter((x) => x !== tag) : [...filter.tags, tag])
   return (
     <div className="filter-bar">
       <div className="search-row">
@@ -24,27 +23,71 @@ export function FilterBar({ filter, sortable }: { filter: ReturnType<typeof useR
           </label>
         )}
       </div>
-      {rows.map(({ cluster, tags }) => {
-        const selected = filter.tags.filter((tag) => tags.includes(tag))
-        return (
-          <div key={cluster?.id ?? ''} className="filter-row">
-            {rows.length > 1 && <span className="filter-label">{cluster ? cluster.name || t('newCluster') : t('otherTags')}</span>}
-            <div className="chips scroll">
-              <button
-                className={`chip ${selected.length === 0 ? 'active' : ''}`}
-                onClick={() => filter.setTags(filter.tags.filter((tag) => !tags.includes(tag)))}
-              >
-                {t('allTags')}
-              </button>
-              {tags.map((tag) => (
-                <button key={tag} className={`chip ${filter.tags.includes(tag) ? 'active' : ''}`} onClick={() => toggle(tag)}>
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
-        )
-      })}
+      {rows.length > 0 && (
+        <div className="tag-dropdowns">
+          {rows.map(({ cluster, tags }) => (
+            <TagDropdown
+              key={cluster?.id ?? ''}
+              label={cluster ? cluster.name || t('newCluster') : rows.length > 1 ? t('otherTags') : t('tags')}
+              tags={tags}
+              selected={filter.tags.filter((tag) => tags.includes(tag))}
+              onChange={(selected) => filter.setTags([...filter.tags.filter((tag) => !tags.includes(tag)), ...selected])}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Multi-select dropdown for the tags of one tag group. */
+function TagDropdown({
+  label,
+  tags,
+  selected,
+  onChange,
+}: {
+  label: string
+  tags: string[]
+  selected: string[]
+  onChange: (selected: string[]) => void
+}) {
+  const { t } = useStore()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  const toggle = (tag: string) => onChange(selected.includes(tag) ? selected.filter((x) => x !== tag) : [...selected, tag])
+  return (
+    <div className={`tag-dropdown ${selected.length ? 'active' : ''}`} ref={ref}>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="filter-label">{label}</span>
+        <span className="value">{selected.length ? selected.join(', ') : t('allTags')}</span>
+        <span aria-hidden>▾</span>
+      </button>
+      {open && (
+        <div className="tag-menu" role="listbox" aria-multiselectable aria-label={label}>
+          <label>
+            <input type="checkbox" checked={selected.length === 0} onChange={() => onChange([])} />
+            {t('allTags')}
+          </label>
+          {tags.map((tag) => (
+            <label key={tag}>
+              <input type="checkbox" checked={selected.includes(tag)} onChange={() => toggle(tag)} />
+              {tag}
+            </label>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

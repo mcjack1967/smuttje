@@ -4,7 +4,7 @@ import { basename, dirname } from './paths'
 
 export const APP_DIR = '.recipe-app'
 // recipe-template is only edited in Drive; the app never marks it dirty, so it's download-only.
-export const DOC_NAMES = ['mealplan', 'shopping', 'recipe-template'] as const
+export const DOC_NAMES = ['mealplan', 'shopping', 'recipe-template', 'settings'] as const
 export type DocName = (typeof DOC_NAMES)[number]
 
 export interface SyncResult {
@@ -115,12 +115,13 @@ export async function syncWithDrive(token: string, folderId: string): Promise<Sy
     }
   }
 
-  // 5. App documents (meal plan, shopping list, recipe template). Local changes win.
+  // 5. App documents (meal plan, shopping list, recipe template, settings). Local changes win;
+  // a local document that was never synced is uploaded if Drive doesn't have it yet.
   for (const name of DOC_NAMES) {
     const path = `${APP_DIR}/${name}.json`
     const r = remote.get(path)
     const local = (await d.get('docs', name)) as DocRecord | undefined
-    if (local?.dirty) {
+    if (local && (local.dirty || (!r && !local.driveId))) {
       const parentId = await drive.ensureFolder(APP_DIR, folders)
       const sent = JSON.stringify(local.data)
       const f = await drive.upload({ id: r?.id, name: `${name}.json`, parentId, mimeType: 'application/json', body: sent })
