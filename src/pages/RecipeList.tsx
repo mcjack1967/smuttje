@@ -26,7 +26,7 @@ export function RecipeList() {
     )
   const visible = filter.filtered.slice((page - 1) * settings.pageSize, page * settings.pageSize)
 
-  const filterKey = JSON.stringify([filter.query, filter.tags, filter.sort, settings.pageSize])
+  const filterKey = JSON.stringify([filter.query, filter.tags, settings.recipeSort, settings.pageSize])
   const prevFilterKey = useRef(filterKey)
   useEffect(() => {
     if (prevFilterKey.current === filterKey) return
@@ -37,7 +37,7 @@ export function RecipeList() {
 
   return (
     <div className="page">
-      <FilterBar filter={filter} sortable />
+      <FilterBar filter={filter} />
       {loaded && filter.filtered.length === 0 && (
         <div className="empty">
           <p>{t('noRecipes')}</p>

@@ -1,27 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, type Recipe } from '../store'
-import { useRecipeFilter, type RecipeSort } from './hooks'
+import { useRecipeFilter } from './hooks'
 import { RecipeImage } from './Markdown'
 import { dirname } from '../lib/paths'
 import { getMeta, imageRefs, isDraft } from '../lib/recipe'
 import { tagRows } from '../lib/tags'
 
-export function FilterBar({ filter, sortable }: { filter: ReturnType<typeof useRecipeFilter>; sortable?: boolean }) {
+export function FilterBar({ filter }: { filter: ReturnType<typeof useRecipeFilter> }) {
   const { allTags, settings, t } = useStore()
   const rows = tagRows(allTags, settings.tagClusters)
   return (
     <div className="filter-bar">
       <div className="search-row">
         <input type="search" value={filter.query} placeholder={t('search')} onChange={(e) => filter.setQuery(e.target.value)} />
-        {sortable && (
-          <label className="sort">
-            {t('sortBy')}
-            <select value={filter.sort} onChange={(e) => filter.setSort(e.target.value as RecipeSort)}>
-              <option value="cooked">{t('sortCooked')}</option>
-              <option value="name">{t('sortName')}</option>
-            </select>
-          </label>
-        )}
       </div>
       {rows.length > 0 && (
         <div className="tag-dropdowns">

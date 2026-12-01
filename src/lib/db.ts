@@ -27,6 +27,8 @@ export interface DocRecord<T = unknown> {
   data: T
   driveId?: string
   remoteModified?: string
+  /** Content as of the last sync, used to merge concurrent changes */
+  base?: T
   dirty: boolean
 }
 

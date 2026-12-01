@@ -5,7 +5,7 @@ import { isDesktop } from '../lib/desktopAuth'
 import { Drive, parseFolderId, type DriveFile } from '../lib/drive'
 import { uid } from '../lib/plan'
 import type { TagCluster } from '../lib/tags'
-import { PAGE_SIZES, useStore, type PageSize } from '../store'
+import { PAGE_SIZES, useStore, type PageSize, type RecipeSort } from '../store'
 
 function TagClusters() {
   const { t, settings, updateSettings, allTags } = useStore()
@@ -141,6 +141,13 @@ export function SettingsPage() {
                 {n}
               </option>
             ))}
+          </select>
+        </label>
+        <label className="field">
+          {t('sortBy')}
+          <select value={settings.recipeSort} onChange={(e) => updateSettings({ recipeSort: e.target.value as RecipeSort })}>
+            <option value="cooked">{t('sortCooked')}</option>
+            <option value="name">{t('sortName')}</option>
           </select>
         </label>
       </section>

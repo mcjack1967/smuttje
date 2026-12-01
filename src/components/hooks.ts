@@ -23,8 +23,6 @@ export function useImageUrl(src: string | undefined, baseDir: string): string | 
   return resolved?.key === key ? resolved.url : undefined
 }
 
-export type RecipeSort = 'cooked' | 'name'
-const SORT_KEY = 'recipes.sort'
 
 function loadFilter(key?: string): { query: string; tags: string[] } {
   try {
@@ -44,11 +42,7 @@ export function useRecipeFilter(recipes: Recipe[], persistKey?: string) {
   useEffect(() => {
     if (persistKey) sessionStorage.setItem(persistKey, JSON.stringify({ query, tags }))
   }, [persistKey, query, tags])
-  const [sort, setSortState] = useState<RecipeSort>(() => (localStorage.getItem(SORT_KEY) === 'name' ? 'name' : 'cooked'))
-  const setSort = (s: RecipeSort) => {
-    localStorage.setItem(SORT_KEY, s)
-    setSortState(s)
-  }
+  const sort = settings.recipeSort
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = recipes.filter(
@@ -59,5 +53,5 @@ export function useRecipeFilter(recipes: Recipe[], persistKey?: string) {
     // recipes are already sorted by name, and sort() is stable
     return sort === 'cooked' ? [...list].sort((a, b) => b.cookCount - a.cookCount) : list
   }, [recipes, query, tags, sort, settings.tagClusters])
-  return { query, setQuery, tags, setTags, sort, setSort, filtered }
+  return { query, setQuery, tags, setTags, filtered }
 }

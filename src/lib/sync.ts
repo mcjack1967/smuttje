@@ -1,5 +1,6 @@
 import { db, imageData, type DocRecord, type RecipeRecord } from './db'
 import { Drive, type RemoteEntry } from './drive'
+import { mergeDoc } from './merge'
 import { basename, dirname } from './paths'
 
 export const APP_DIR = '.recipe-app'
@@ -20,6 +21,16 @@ const isImage = (f: RemoteEntry) => f.mimeType.startsWith('image/')
 function conflictPath(path: string): string {
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')
   return path.replace(/\.md$/i, ` (Konflikt ${stamp}).md`)
+}
+
+async function downloadJson(drive: Drive, id: string, path: string): Promise<unknown> {
+  const text = await drive.downloadText(id)
+  try {
+    return JSON.parse(text)
+  } catch (e) {
+    if (e instanceof SyntaxError) throw new Error(`Invalid JSON in Drive document ${path}; sync stopped to protect its contents`)
+    throw e
+  }
 }
 
 export async function syncWithDrive(token: string, folderId: string): Promise<SyncResult> {
@@ -115,27 +126,44 @@ export async function syncWithDrive(token: string, folderId: string): Promise<Sy
     }
   }
 
-  // 5. App documents (meal plan, shopping list, recipe template, settings). Local changes win;
-  // a local document that was never synced is uploaded if Drive doesn't have it yet.
+  // 5. App documents (meal plan, shopping list, recipe template, settings). Local changes are
+  // merged with changes made on other devices since the last sync; a local document that was
+  // never synced is uploaded if Drive doesn't have it yet.
   for (const name of DOC_NAMES) {
     const path = `${APP_DIR}/${name}.json`
     const r = remote.get(path)
     const local = (await d.get('docs', name)) as DocRecord | undefined
     if (local && (local.dirty || (!r && !local.driveId))) {
+      let data = local.data
+      if (local.dirty && r && r.modifiedTime !== local.remoteModified) {
+        const remoteData = await downloadJson(drive, r.id, path)
+        data = mergeDoc(name, local.base, local.data, remoteData)
+      }
       const parentId = await drive.ensureFolder(APP_DIR, folders)
-      const sent = JSON.stringify(local.data)
+      const sent = JSON.stringify(data)
       const f = await drive.upload({ id: r?.id, name: `${name}.json`, parentId, mimeType: 'application/json', body: sent })
-      const latest = await d.get('docs', name)
-      await d.put('docs', {
-        ...(latest ?? local),
+      const tx = d.transaction('docs', 'readwrite')
+      const latest = await tx.store.get(name)
+      // Changes made while syncing stay dirty and are merged onto the uploaded version.
+      const changed = !!latest && JSON.stringify(latest.data) !== JSON.stringify(local.data)
+      await tx.store.put({
+        name,
+        data: changed ? mergeDoc(name, local.data, latest.data, data) : data,
+        base: data,
         driveId: f.id,
         remoteModified: f.modifiedTime,
-        dirty: latest ? JSON.stringify(latest.data) !== sent : false,
+        dirty: changed,
       })
+      await tx.done
       result.uploaded++
     } else if (r && r.modifiedTime !== local?.remoteModified) {
-      const data = JSON.parse(await drive.downloadText(r.id))
-      await d.put('docs', { name, data, driveId: r.id, remoteModified: r.modifiedTime, dirty: false })
+      const data = await downloadJson(drive, r.id, path)
+      const tx = d.transaction('docs', 'readwrite')
+      const latest = await tx.store.get(name)
+      const changed = latest?.dirty
+      const merged = changed ? mergeDoc(name, latest.base, latest.data, data) : data
+      await tx.store.put({ name, data: merged, base: data, driveId: r.id, remoteModified: r.modifiedTime, dirty: !!changed })
+      await tx.done
       result.downloaded++
     }
   }

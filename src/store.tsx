@@ -8,6 +8,7 @@ import {
   collectPlanRecipes,
   normalizeShopping,
   prunePastEntries,
+  removePlanEntries,
   toISODate,
   uid,
   type MealPlan,
@@ -17,7 +18,7 @@ import {
 import { basename, dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
 import { downloadImage, syncWithDrive, type DocName } from './lib/sync'
-import { parseSyncedSettings, pickSyncedSettings, type PageSize } from './lib/settings'
+import { parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort } from './lib/settings'
 import type { TagCluster } from './lib/tags'
 import { templateMarkdown } from './lib/template'
 
@@ -39,11 +40,12 @@ export interface Settings {
   /** Client secret of the Google "Desktop app" OAuth client (desktop app only) */
   clientSecret: string
   pageSize: PageSize
+  recipeSort: RecipeSort
   tagClusters: TagCluster[]
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export { PAGE_SIZES, type PageSize } from './lib/settings'
+export { PAGE_SIZES, RECIPE_SORTS, type PageSize, type RecipeSort } from './lib/settings'
 
 export type SyncStatus = 'local' | 'signedOut' | 'idle' | 'syncing' | 'error' | 'offline'
 
@@ -55,7 +57,7 @@ export interface SyncState {
 }
 
 const SETTINGS_KEY = 'recipes.settings'
-const SYNCED_KEYS = ['language', 'pageSize', 'tagClusters'] as const
+const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters'] as const
 
 function loadSettings(): Settings {
   const defaults: Settings = {
@@ -65,6 +67,8 @@ function loadSettings(): Settings {
     folderName: '',
     clientSecret: '',
     pageSize: 20,
+    // Before it became a setting, the sort order was stored separately.
+    recipeSort: localStorage.getItem('recipes.sort') === 'name' ? 'name' : 'cooked',
     tagClusters: [],
   }
   try {
@@ -99,6 +103,8 @@ function useStoreImpl() {
   settingsRef.current = settings
   const [records, setRecords] = useState<RecipeRecord[]>([])
   const [mealPlan, setMealPlan] = useState<MealPlan>({ entries: [] })
+  const mealPlanRef = useRef(mealPlan)
+  mealPlanRef.current = mealPlan
   const [shopping, setShoppingState] = useState<ShoppingList>({ items: [] })
   const [recipeTemplate, setRecipeTemplate] = useState(() => templateMarkdown(undefined))
   const [loaded, setLoaded] = useState(false)
@@ -230,8 +236,10 @@ function useStoreImpl() {
   const saveDoc = useCallback(
     async (name: DocName, data: unknown) => {
       const d = await db()
-      const prev = await d.get('docs', name)
-      await d.put('docs', { ...prev, name, data, dirty: true })
+      const tx = d.transaction('docs', 'readwrite')
+      const prev = await tx.store.get(name)
+      await tx.store.put({ ...prev, name, data, dirty: true })
+      await tx.done
       scheduleSync()
     },
     [scheduleSync],
@@ -285,6 +293,19 @@ function useStoreImpl() {
     [saveDoc],
   )
 
+  /** Removes the ingredients of deleted meal plan entries from the shopping list. */
+  const dropFromShopping = useCallback(
+    (entryIds: string[]) => {
+      if (entryIds.length === 0) return
+      setShoppingState((prev) => {
+        const next = removePlanEntries(prev, new Set(entryIds))
+        if (next !== prev) void saveDoc('shopping', next)
+        return next
+      })
+    },
+    [saveDoc],
+  )
+
   const saveRecipe = useCallback(
     async (oldPath: string | null, doc: RecipeDoc): Promise<string> => {
       const d = await db()
@@ -320,11 +341,12 @@ function useStoreImpl() {
       const rec = await d.get('recipes', path)
       if (rec?.driveId) await d.put('recipes', { ...rec, deleted: true, dirty: true, updatedAt: Date.now() })
       else await d.delete('recipes', path)
+      dropFromShopping(mealPlanRef.current.entries.filter((e) => e.recipePath === path).map((e) => e.id))
       updatePlan((p) => ({ entries: p.entries.filter((e) => e.recipePath !== path) }))
       await reload()
       scheduleSync()
     },
-    [reload, scheduleSync, updatePlan],
+    [dropFromShopping, reload, scheduleSync, updatePlan],
   )
 
   /** Stores an image next to the recipe (in `bilder/`) and returns the path relative to the recipe. */
@@ -428,8 +450,11 @@ function useStoreImpl() {
   )
 
   const removePlanEntry = useCallback(
-    (id: string) => updatePlan((p) => ({ entries: p.entries.filter((e) => e.id !== id) })),
-    [updatePlan],
+    (id: string) => {
+      dropFromShopping([id])
+      updatePlan((p) => ({ entries: p.entries.filter((e) => e.id !== id) }))
+    },
+    [dropFromShopping, updatePlan],
   )
 
   const updateShopping = useCallback(

@@ -137,4 +137,47 @@ describe('syncWithDrive', () => {
     await syncWithDrive('t', 'root')
     expect((await d.get('docs', 'settings'))?.data).toEqual({ pageSize: 50 })
   })
+
+  it('merges meal plan changes made on two devices', async () => {
+    const d = await db()
+    putRemote('.recipe-app/mealplan.json', JSON.stringify({ entries: [{ id: 'a' }, { id: 'b' }] }), 'application/json')
+    await syncWithDrive('t', 'root')
+    // Another device removes "a" and adds "c"; this device removes "b" and adds "d".
+    putRemote('.recipe-app/mealplan.json', JSON.stringify({ entries: [{ id: 'b' }, { id: 'c' }] }), 'application/json')
+    const local = (await d.get('docs', 'mealplan'))!
+    await d.put('docs', { ...local, data: { entries: [{ id: 'a' }, { id: 'd' }] }, dirty: true })
+
+    await syncWithDrive('t', 'root')
+    const merged = { entries: [{ id: 'd' }, { id: 'c' }] }
+    expect(JSON.parse(remote.get('.recipe-app/mealplan.json')!.content as string)).toEqual(merged)
+    expect(await d.get('docs', 'mealplan')).toMatchObject({ data: merged, base: merged, dirty: false })
+  })
+
+  it('reports invalid JSON without overwriting the remote or dirty local document', async () => {
+    const d = await db()
+    putRemote('.recipe-app/shopping.json', '{broken', 'application/json')
+    await d.put('docs', { name: 'shopping', data: { items: [] }, dirty: true })
+    putRemote('A.md', 'a')
+    await expect(syncWithDrive('t', 'root')).rejects.toThrow('Invalid JSON')
+    expect(remote.get('.recipe-app/shopping.json')?.content).toBe('{broken')
+    expect(await d.get('docs', 'shopping')).toMatchObject({ data: { items: [] }, dirty: true })
+    expect(await d.get('recipes', 'A.md')).toBeDefined()
+  })
+
+  it('preserves both versions when the same shopping item changes on two devices', async () => {
+    const d = await db()
+    const path = '.recipe-app/shopping.json'
+    const item = { id: 'egg', name: 'Egg', checked: false, quantity: 2, sources: [{ entryId: 'a', quantity: 2 }] }
+    putRemote(path, JSON.stringify({ items: [item] }), 'application/json')
+    await syncWithDrive('t', 'root')
+    const local = (await d.get('docs', 'shopping'))!
+    const localData = { items: [{ ...item, checked: true }] }
+    await d.put('docs', { ...local, data: localData, dirty: true })
+    const remoteData = { items: [{ ...item, quantity: 5, sources: [...item.sources, { entryId: 'b', quantity: 3 }] }] }
+    putRemote(path, JSON.stringify(remoteData), 'application/json')
+
+    await expect(syncWithDrive('t', 'root')).rejects.toThrow('Shopping list conflict')
+    expect(JSON.parse(remote.get(path)!.content as string)).toEqual(remoteData)
+    expect(await d.get('docs', 'shopping')).toMatchObject({ data: localData, dirty: true })
+  })
 })

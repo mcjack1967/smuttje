@@ -9,8 +9,8 @@ A web app (installable PWA, Android-ready via Capacitor) for viewing and editing
 - **Overview** with pagination (10/20/50 recipes per page, set in the settings) and a drawn default image for recipes without a photo
 - **Share** a recipe as text via the system share sheet (copied to the clipboard where sharing isn't supported)
 - **Recipe links**: `[[Pizzateig]]` or `[[Pizzateig|the dough]]` (by file name or title) and relative links like `[Teig](../Basis/Pizzateig.md)` open the other recipe; links to missing recipes are greyed out. The editor's *Link recipe* button inserts one
-- **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name. Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
-- **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, and items only needed for past meals are removed automatically
+- **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name (in the settings). Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
+- **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, items only needed for past meals are removed automatically, and removing a meal from the plan removes its ingredients
 - **Google Drive sync** of recipes, images, meal plan, shopping list and settings across devices
 - **Offline first**: everything is stored in IndexedDB, and changes sync when you're back online
 - UI in **German / English**
@@ -88,7 +88,7 @@ Rezepte/                  ← the folder you selected
 └── .recipe-app/
     ├── mealplan.json
     ├── shopping.json
-    ├── settings.json          language, recipes per page, tag groups
+    ├── settings.json          language, recipes per page, sort order, tag groups
     └── recipe-template.json   template for new recipes (edited in Drive only)
 ```
 
@@ -98,7 +98,7 @@ Rezepte/                  ← the folder you selected
 - If a recipe changed on two devices, the Drive version keeps the original name and the local version is saved as `Name (Konflikt …).md`.
 - Deleted recipes are moved to the Drive trash.
 - Images are downloaded only when needed and then cached.
-- For the meal plan, shopping list and settings, the most recent local change wins.
+- The meal plan, shopping list and settings are merged when changed on several devices. Conflicting edits to the same shopping item stop sync with an error instead of overwriting either version; resolve the conflict before retrying. Settings are merged per setting.
 - Settings are shared across devices, except the Google client ID/secret and the Drive folder: they're needed to reach Drive in the first place and differ between web and desktop app. A new device takes over the settings from Drive.
 
 ## Hosting
@@ -154,6 +154,7 @@ src/
 │   ├── recipe.ts        Markdown ⇄ recipe model (parse/serialize, tags, sections)
 │   ├── ingredients.ts   ingredient parsing, unit normalisation, aggregation
 │   ├── plan.ts          meal plan / shopping list model and generation
+│   ├── merge.ts         three-way merge of the synced app documents
 │   ├── db.ts            IndexedDB (local cache + offline storage)
 │   ├── drive.ts         Google Drive REST client
 │   ├── auth.ts          Google OAuth token handling (pluggable provider)

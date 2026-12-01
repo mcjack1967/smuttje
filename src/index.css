@@ -410,19 +410,6 @@ span.chip {
 .search-row input {
   flex: 1;
 }
-.sort {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.75rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.sort select {
-  width: auto;
-  padding: 8px 10px;
-  color: var(--text);
-}
 .filter-bar {
   display: flex;
   flex-direction: column;

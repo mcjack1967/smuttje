@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildShoppingList, collectPlanRecipes, itemInRange, prunePastEntries, type MealPlan } from './plan'
+import { buildShoppingList, collectPlanRecipes, itemInRange, prunePastEntries, removePlanEntries, type MealPlan } from './plan'
 import { parseRecipe } from './recipe'
 
 const recipe = (title: string, ingredients: string) => ({
@@ -54,6 +54,15 @@ describe('buildShoppingList', () => {
     expect(summary(pruned.items)).toEqual(['200g Mehl', '3 Eier'])
     expect(prunePastEntries(pruned, TODAY)).toBe(pruned)
     expect(summary(buildShoppingList(plan, recipes, '', '9999-12-31', TODAY).items)).toEqual(['200g Mehl', '3 Eier'])
+  })
+
+  it('removes the ingredients of deleted meal plan entries', () => {
+    const plan: MealPlan = { entries: [entry('a', '2026-11-24', 'Omelett.md'), entry('b', '2026-11-25', 'Kuchen.md')] }
+    const shop = buildShoppingList(plan, recipes, '', '9999-12-31', TODAY)
+    const next = removePlanEntries(shop, new Set(['b']))
+    expect(summary(next.items)).toEqual(['1Prise Salz', '2 Eier'])
+    expect(next.addedEntries).toEqual(['a'])
+    expect(removePlanEntries(next, new Set(['b']))).toBe(next)
   })
 
   it('leaves out linked sub-recipes and sums units across meals', () => {

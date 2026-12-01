@@ -95,18 +95,30 @@ export function normalizeShopping(list?: Partial<ShoppingList> | null): Shopping
 
 /** Removes everything that was only needed for meals before `today`. Returns `list` itself if nothing changed. */
 export function prunePastEntries(list: ShoppingList, today: string): ShoppingList {
+  return removeSources(list, (s) => !!s.date && s.date < today)
+}
+
+/** Removes the ingredients added for the given meal plan entries. Returns `list` itself if nothing changed. */
+export function removePlanEntries(list: ShoppingList, entryIds: Set<string>): ShoppingList {
+  const next = removeSources(list, (s) => !!s.entryId && entryIds.has(s.entryId))
+  const added = list.addedEntries?.filter((id) => !entryIds.has(id))
+  if (added && added.length !== list.addedEntries!.length) return { ...next, addedEntries: added }
+  return next
+}
+
+function removeSources(list: ShoppingList, remove: (s: ShoppingSource) => boolean): ShoppingList {
   let changed = false
   const items: ShoppingItem[] = []
   for (const item of list.items) {
-    const past = item.sources.filter((s) => s.date && s.date < today)
-    if (past.length === 0) {
+    const gone = item.sources.filter(remove)
+    if (gone.length === 0) {
       items.push(item)
       continue
     }
     changed = true
-    const sources = item.sources.filter((s) => !past.includes(s))
+    const sources = item.sources.filter((s) => !gone.includes(s))
     if (sources.length === 0 && !item.manual) continue
-    const removed = past.reduce((sum, s) => sum + (s.quantity ?? 0), 0)
+    const removed = gone.reduce((sum, s) => sum + (s.quantity ?? 0), 0)
     items.push({ ...item, sources, quantity: item.quantity !== undefined ? Math.max(0, item.quantity - removed) : undefined })
   }
   return changed ? { ...list, items } : list
