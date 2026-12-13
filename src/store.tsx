@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translate, type Language, type TKey } from './i18n'
 import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/auth'
-import { clearAll, db, imageData, type RecipeRecord } from './lib/db'
+import { clearAll, db, type RecipeRecord } from './lib/db'
+import { loadImageUrl } from './lib/imageUrl'
 import { DEVICE_SETTINGS, saveDeviceSettings } from './lib/deviceSettings'
 import { AuthError } from './lib/drive'
 import { disconnectOneDrive, oneDriveToken } from './lib/oneDriveAuth'
@@ -17,10 +18,10 @@ import {
   type MealPlanEntry,
   type ShoppingList,
 } from './lib/plan'
-import { basename, dirname, relativePath } from './lib/paths'
+import { dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
 import { downloadImage, syncWithDrive, TargetMismatch, type DocName, type Provider } from './lib/sync'
-import { isWeekday, parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort, type Weekday } from './lib/settings'
+import { isShareFormat, isWeekday, parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort, type ShareFormat, type Weekday } from './lib/settings'
 import type { TagCluster } from './lib/tags'
 import { templateMarkdown } from './lib/template'
 
@@ -47,6 +48,7 @@ export interface Settings {
   clientSecret: string
   pageSize: PageSize
   weekStartsOn: Weekday
+  shareFormat: ShareFormat
   recipeSort: RecipeSort
   tagClusters: TagCluster[]
 }
@@ -63,7 +65,7 @@ export interface SyncState {
   conflicts: string[]
 }
 
-const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn'] as const
+const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn', 'shareFormat'] as const
 
 function loadSettings(stored: Partial<Settings>): Settings {
   const defaults: Settings = {
@@ -78,12 +80,14 @@ function loadSettings(stored: Partial<Settings>): Settings {
     clientSecret: '',
     pageSize: 20,
     weekStartsOn: 1,
+    shareFormat: 'markdown',
     recipeSort: 'cooked',
     tagClusters: [],
   }
   return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
     provider: stored.provider === 'onedrive' || stored.provider === 'webdav' ? stored.provider : 'google',
     microsoftClientId: stored.microsoftClientId || defaults.microsoftClientId,
+    shareFormat: isShareFormat(stored.shareFormat) ? stored.shareFormat : defaults.shareFormat,
     weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
 }
 
@@ -125,8 +129,11 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     : s.provider === 'onedrive' ? oneDriveToken(s.microsoftClientId, interactive) : getToken(s, interactive), [])
   const syncAgain = useRef(false)
   const syncTimer = useRef<number | undefined>(undefined)
-  const [imageUrls, setImageUrls] = useState(() => new Map<string, string>())
-  useEffect(() => () => imageUrls.forEach(url => URL.revokeObjectURL(url)), [imageUrls])
+  const [imageUrls, setImageUrls] = useState(() => new Map<string, Promise<string | null>>())
+  useEffect(() => () => {
+    imageUrls.forEach(p => void p.then(url => { if (url) URL.revokeObjectURL(url) }, () => {}))
+    imageUrls.clear()
+  }, [imageUrls])
 
   const t = useCallback(
     (key: TKey, vars?: Record<string, string | number>) => translate(settings.language, key, vars),
@@ -400,34 +407,19 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   )
 
   const getImageUrl = useCallback(
-    async (path: string): Promise<string | null> => libraryLock(async () => {
+    (path: string): Promise<string | null> => {
       const cached = imageUrls.get(path)
       if (cached) return cached
-      const d = await db()
-      let rec = await d.get('images', path)
-      if (!rec) {
-        // Fallback: match by file name anywhere (e.g. Obsidian-style embeds)
-        const name = basename(path).toLowerCase()
-        const key = (await d.getAllKeys('images')).find((k) => basename(k).toLowerCase() === name)
-        if (key) rec = await d.get('images', key)
-      }
-      if (!rec) return null
-      let data = await imageData(rec)
-      if (!data && rec.driveId) {
+      const request = loadImageUrl(path, async id => {
         const s = settingsRef.current
         const token = await tokenFor(s, false)
-        if (!token) return null
-        data = await (await downloadImage(token, rec.driveId, folderFor(s), s.provider, s.webDavUser)).arrayBuffer()
-        await d.put('images', { ...rec, data })
-      } else if (data && !rec.data) {
-        // Migrate legacy Blob records while they are still readable.
-        await d.put('images', { path: rec.path, mimeType: rec.mimeType, data, driveId: rec.driveId, dirty: rec.dirty })
-      }
-      if (!data) return null
-      const url = URL.createObjectURL(new Blob([data], { type: rec.mimeType }))
-      imageUrls.set(path, url)
-      return url
-    }),
+        return token ? downloadImage(token, id, folderFor(s), s.provider, s.webDavUser) : null
+      })
+      imageUrls.set(path, request)
+      const forget = () => { if (imageUrls.get(path) === request) imageUrls.delete(path) }
+      void request.then(url => { if (!url) forget() }, forget)
+      return request
+    },
     [imageUrls, tokenFor],
   )
 

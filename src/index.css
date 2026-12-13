@@ -27,7 +27,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.recipe-export) {
     --bg: #111111;
     --surface: #111111;
     --text: #f2f2f2;
@@ -39,6 +39,17 @@
     --purple: #b583f2;
     --blue: #86a6ff;
     --accent-soft: #1b2133;
+  }
+
+  :root.recipe-export {
+    color-scheme: only light;
+  }
+
+  @media print {
+    .recipe-export { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .recipe-export .content { padding: 0; }
+    .recipe-export h1, .recipe-export h2 { break-after: avoid; }
+    .recipe-export img { break-inside: avoid; }
   }
 }
 

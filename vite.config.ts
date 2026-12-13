@@ -37,6 +37,7 @@ export default defineConfig({
     }),
   ],
   test: {
+    css: { include: [/\/src\/index\.css/] },
     setupFiles: ['test/sqliteSetup.ts'],
     include: ['src/**/*.test.ts'],
   },

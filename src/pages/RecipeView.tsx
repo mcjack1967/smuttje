@@ -1,16 +1,17 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Markdown, RecipeImage } from '../components/Markdown'
 import { toISODate } from '../lib/plan'
 import { dirname } from '../lib/paths'
 import { getMeta, isDraft, servingsNumber, splitLeadImage, type SectionKind } from '../lib/recipe'
-import { share, shareText } from '../lib/share'
+import { share } from '../lib/share'
 import { useStore } from '../store'
 import { editUrl } from '../routes'
 
 export function RecipeView() {
   const { path = '' } = useParams()
-  const { recipeMap, t, addToPlan } = useStore()
+  const { recipeMap, t, addToPlan, settings, getImageUrl } = useStore()
+  const content = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const recipe = recipeMap.get(path)
   const [planOpen, setPlanOpen] = useState(false)
@@ -18,6 +19,7 @@ export function RecipeView() {
   const [servings, setServings] = useState<number>(() => (recipe && servingsNumber(recipe.doc)) || 2)
   const [added, setAdded] = useState(false)
   const [shareNote, setShareNote] = useState('')
+  const [sharing, setSharing] = useState(false)
 
   if (!recipe) {
     return (
@@ -58,11 +60,23 @@ export function RecipeView() {
           className="btn icon"
           aria-label={t('share')}
           title={t('share')}
-          onClick={() =>
-            share(doc.title, shareText(recipe.content))
-              .then((r) => setShareNote(r === 'copied' ? t('copied') : ''))
-              .catch((e: unknown) => setShareNote(e instanceof Error ? e.message : String(e)))
-          }
+          disabled={sharing}
+          onClick={async () => {
+            if (!content.current) return
+            setSharing(true)
+            setShareNote('')
+            try {
+              const result = await share(doc.title, recipe.content, settings.shareFormat, {
+                element: content.current, baseDir, getImageUrl, language: settings.language,
+              })
+              if (result === 'downloaded') setShareNote(t('downloaded'))
+              if (result === 'print') setShareNote(t('saveAsPdf'))
+            } catch (e) {
+              setShareNote(e instanceof Error ? e.message : String(e))
+            } finally {
+              setSharing(false)
+            }
+          }}
         >
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <circle cx="18" cy="5" r="2.5" />
@@ -103,31 +117,33 @@ export function RecipeView() {
         </p>
       )}
 
-      {(recipe.tags.length > 0 || isDraft(doc)) && (
-        <div className="labels">
-          {isDraft(doc) && <span className="draft-badge">{t('draft')}</span>}
-          {recipe.tags.map((tag) => (
-            <span key={tag}>{tag}</span>
+      <div ref={content}>
+        {(recipe.tags.length > 0 || isDraft(doc)) && (
+          <div className="labels">
+            {isDraft(doc) && <span className="draft-badge">{t('draft')}</span>}
+            {recipe.tags.map((tag) => (
+              <span key={tag}>{tag}</span>
+            ))}
+          </div>
+        )}
+        <h1>{doc.title}</h1>
+        {lead.image && <RecipeImage src={lead.image} baseDir={baseDir} alt={doc.title} className="recipe-hero" />}
+        <div className="meta-line recipe-meta">
+          {prep && <span title={t('prepTime')}>🔪 {prep}</span>}
+          {wait && <span title={t('waitTime')}>⏳ {wait}</span>}
+          {cook && <span title={t('cookTime')}>⏱ {cook}</span>}
+          {servingsText && <span title={t('servings')}>🍽 {t('servingsShort', { n: servingsText })}</span>}
+          <span>🍳 {t('cookedTimes', { n: recipe.cookCount })}</span>
+        </div>
+        {lead.rest && <Markdown text={lead.rest} baseDir={baseDir} />}
+        <div className="recipe-body">
+          {sections.map((s, i) => (
+            <section key={i} className={`section-${s.kind}`}>
+              <h2>{sectionTitle(s.kind, s.heading)}</h2>
+              <Markdown text={s.body} baseDir={baseDir} />
+            </section>
           ))}
         </div>
-      )}
-      <h1>{doc.title}</h1>
-      {lead.image && <RecipeImage src={lead.image} baseDir={baseDir} alt={doc.title} className="recipe-hero" />}
-      <div className="meta-line recipe-meta">
-        {prep && <span title={t('prepTime')}>🔪 {prep}</span>}
-        {wait && <span title={t('waitTime')}>⏳ {wait}</span>}
-        {cook && <span title={t('cookTime')}>⏱ {cook}</span>}
-        {servingsText && <span title={t('servings')}>🍽 {t('servingsShort', { n: servingsText })}</span>}
-        <span>🍳 {t('cookedTimes', { n: recipe.cookCount })}</span>
-      </div>
-      {lead.rest && <Markdown text={lead.rest} baseDir={baseDir} />}
-      <div className="recipe-body">
-        {sections.map((s, i) => (
-          <section key={i} className={`section-${s.kind}`}>
-            <h2>{sectionTitle(s.kind, s.heading)}</h2>
-            <Markdown text={s.body} baseDir={baseDir} />
-          </section>
-        ))}
       </div>
     </article>
   )

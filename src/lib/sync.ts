@@ -161,8 +161,11 @@ export async function syncWithDrive(token: string, folderId: string, provider: P
   }
 
   // 4. Images: upload new local ones, register remote ones (downloaded lazily)
-  for (const img of await d.getAll('images')) {
-    if (!img.dirty) continue
+  const imageIndex = new Map((await d.imageMetadata()).map(img => [img.path, img]))
+  for (const meta of imageIndex.values()) {
+    if (!meta.dirty) continue
+    const img = await d.get('images', meta.path)
+    if (!img?.dirty) continue
     const data = await imageData(img)
     if (!data) continue
     const existing = remote.get(img.path)
@@ -175,11 +178,12 @@ export async function syncWithDrive(token: string, folderId: string, provider: P
     remote.set(img.path, { ...f, path: img.path })
     const updated = { path: img.path, mimeType: img.mimeType, data, driveId: f.id, remoteModified: f.modifiedTime, dirty: false }
     await d.put('images', updated)
+    imageIndex.set(img.path, updated)
     result.uploaded++
   }
   for (const f of remote.values()) {
     if (!isImage(f)) continue
-    const local = await d.get('images', f.path)
+    const local = imageIndex.get(f.path)
     if (local?.dirty) continue
     if (!local || local.driveId !== f.id || (provider !== 'google' &&
       (!('remoteModified' in local) || local.remoteModified !== f.modifiedTime))) {

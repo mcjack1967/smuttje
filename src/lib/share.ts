@@ -1,6 +1,10 @@
 import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
+import { Directory, Filesystem } from '@capacitor/filesystem'
 import { stripLinks } from './links'
+import { safeFileName } from './recipe'
+import type { ShareFormat } from './settings'
+import type { RecipeViewSource } from './shareHtml'
 
 /** Recipe markdown as shareable text: local image references are useless to the recipient. */
 export function shareText(markdown: string): string {
@@ -20,18 +24,56 @@ export function shareText(markdown: string): string {
     .trim()
 }
 
-/** Opens the system share sheet; falls back to the clipboard. Returns 'copied' for the fallback. */
-export async function share(title: string, text: string): Promise<'shared' | 'copied'> {
+export async function recipeFile(title: string, markdown: string, format: 'html' | 'markdown', source?: RecipeViewSource) {
+  const name = safeFileName(title)
+  if (format !== 'markdown') {
+    if (!source) throw new Error('Recipe view is unavailable')
+    const { recipeHtml } = await import('./shareHtml')
+    return new File([await recipeHtml(title, source)], `${name}.html`, { type: 'text/html' })
+  }
+  const cleaned = shareText(markdown.replace(/\r\n?/g, '\n'))
+  const text = /^#\s+\S/m.test(cleaned) ? cleaned : `# ${title}\n\n${cleaned}`
+  return new File([text], `${name}.md`, { type: 'text/markdown' })
+}
+
+async function nativeShare(title: string, file: File) {
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+  const { uri } = await Filesystem.writeFile({ path: `shares/${crypto.randomUUID()}/${file.name}`,
+    directory: Directory.Cache, recursive: true, data })
+  await Share.share({ title, files: [uri], dialogTitle: title })
+}
+
+export async function share(title: string, markdown: string, format: ShareFormat, source?: RecipeViewSource): Promise<'shared' | 'downloaded' | 'cancelled' | 'print'> {
   try {
-    if (Capacitor.isNativePlatform()) await Share.share({ title, text, dialogTitle: title })
-    else if (navigator.share) await navigator.share({ title, text })
+    let file: File
+    if (format === 'pdf') {
+      if (!source) throw new Error('Recipe view is unavailable')
+      const [{ recipeHtml }, { printRecipe }] = await Promise.all([import('./shareHtml'), import('./sharePdf')])
+      const result = await printRecipe(await recipeHtml(title, source), `${safeFileName(title)}.pdf`)
+      if (typeof result === 'string') return result
+      file = result
+    } else file = await recipeFile(title, markdown, format, source)
+    if (Capacitor.isNativePlatform()) await nativeShare(title, file)
+    else if (navigator.canShare?.({ files: [file] }) && navigator.userActivation?.isActive !== false) {
+      await navigator.share({ title, files: [file] })
+    }
     else {
-      await navigator.clipboard.writeText(text)
-      return 'copied'
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = file.name
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+      return 'downloaded'
     }
   } catch (e) {
     // Cancelling the share sheet rejects; that's not an error for the user.
     if (!/cancel|abort/i.test(e instanceof Error ? `${e.name} ${e.message}` : String(e))) throw e
+    return 'cancelled'
   }
   return 'shared'
 }

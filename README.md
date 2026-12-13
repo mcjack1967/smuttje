@@ -7,7 +7,7 @@ A web app (installable PWA, Electron desktop and Android via Capacitor) for view
 - **Recipes as Markdown**: view recipes and edit them directly as Markdown, with images inserted from camera/gallery (auto-resized, saved to `bilder/` next to the recipe)
 - **Tags** such as `Hauptgericht`, `Dessert`, `Italienisch`, `Vegan`, plus full-text search and filtering by tags. Tags can be grouped into **tag groups** in the settings (e.g. "Gang", "Küche"); each group gets its own dropdown where several tags can be selected. Within a group any selected tag matches (OR), across groups and for ungrouped tags all must match (AND)
 - **Overview** with pagination (10/20/50 recipes per page, set in the settings) and a drawn default image for recipes without a photo
-- **Share** a recipe as text via the system share sheet (copied to the clipboard where sharing isn't supported)
+- **Share** a recipe as Markdown (default), HTML or PDF. Choose the format in Settings. HTML exports always use the light recipe theme with embedded fonts, hero and inline images. PDF prints that same HTML: Android shares a PDF attachment, desktop generates a PDF file, and web browsers open the print dialog (choose **Save as PDF**). Local images must be available on the device or through sync; external image hosts must allow cross-origin reads. Markdown remains text-only.
 - **Recipe links**: `[[Pizzateig]]` or `[[Pizzateig|the dough]]` (by file name or title) and relative links like `[Teig](../Basis/Pizzateig.md)` open the other recipe; links to missing recipes are greyed out. The editor's *Link recipe* button inserts one
 - **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name (in the settings). Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
 - **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, items only needed for past meals are removed automatically, and removing a meal from the plan removes its ingredients
@@ -183,7 +183,7 @@ src/
 │   ├── auth.ts          Google OAuth token handling (pluggable provider)
 │   ├── nativeAuth.ts    native Google sign-in for the Android app
 │   ├── tags.ts          tag groups and tag filter matching
-│   ├── share.ts         share recipe text (system share sheet / clipboard)
+│   ├── share.ts         export and share recipe documents
 │   ├── template.ts      template for new recipes
 │   ├── links.ts         links between recipes ([[wiki links]], relative .md links)
 │   └── sync.ts          two-way sync engine

@@ -193,6 +193,12 @@ ipcMain.handle('auth:signOut', async (_event, provider) => {
 
 // ---- Window -----------------------------------------------------------------
 
+ipcMain.handle('recipe:print', (event, html) => {
+  if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame ||
+    !event.senderFrame.url.startsWith(`${ORIGIN}/`) || typeof html !== 'string') throw new Error('Invalid recipe print request')
+  return require('./print.cjs').printRecipe(html)
+})
+
 function openExternal(url) {
   if (/^https?:|^mailto:/.test(url)) void shell.openExternal(url)
 }

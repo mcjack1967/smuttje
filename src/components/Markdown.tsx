@@ -33,8 +33,10 @@ interface RecipeImageProps {
 export function RecipeImage({ src, baseDir, alt, className, fallback }: RecipeImageProps) {
   const url = useImageUrl(src, baseDir)
   if (url === null && fallback) return <DefaultRecipeImage className={className} />
-  if (!url) return <span className={`img-placeholder ${className ?? ''}`} aria-label={alt} />
-  return <img src={url} alt={alt ?? ''} className={className} loading="lazy" />
+  if (!url) return <span data-recipe-image={src} className={`img-placeholder ${className ?? ''}`} aria-label={alt} />
+  const hero = className === 'recipe-hero'
+  return <img data-recipe-image={src} src={url} alt={alt ?? ''} className={className}
+    loading={hero ? 'eager' : 'lazy'} fetchPriority={hero ? 'high' : 'auto'} />
 }
 
 export function Markdown({ text, baseDir }: { text: string; baseDir: string }) {

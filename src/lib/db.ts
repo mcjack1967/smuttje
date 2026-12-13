@@ -21,6 +21,7 @@ export interface ImageRecord {
   mimeType: string
   driveId?: string
   dirty: boolean
+  remoteModified?: string
 }
 
 export interface DocRecord<T = unknown> {
@@ -123,6 +124,11 @@ async function openLibrary() {
       (await rows('SELECT payload, bytes FROM records WHERE bucket=? ORDER BY key', [bucket])).map((r) => decode<K>(r))),
     getAllKeys: (bucket: Bucket): Promise<string[]> => locked(async () =>
       (await rows('SELECT key FROM records WHERE bucket=? ORDER BY key', [bucket])).map(([key]) => key)),
+    imageMetadata: () => locked(async () =>
+      (await rows("SELECT payload FROM records WHERE bucket='images'")).map(r => decode<'images'>(r))),
+    cacheImageBytes: (record: ImageRecord, data: ArrayBuffer) => locked(() => run(
+      "UPDATE records SET bytes=? WHERE bucket='images' AND key=? AND payload=? AND bytes IS NULL",
+      [new Uint8Array(data), record.path, JSON.stringify(record)])),
     put: <K extends Bucket>(bucket: K, record: Records[K]) => locked(() => write(bucket, record)),
     delete: (bucket: Bucket, key: string) => locked(() => run('DELETE FROM records WHERE bucket=? AND key=?', [bucket, key])),
     updateDoc: (name: string, change: (previous?: DocRecord) => DocRecord) => locked(() => atomic(async () => {
