@@ -4,7 +4,6 @@ import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/auth'
 import { clearAll, db, imageData, type RecipeRecord } from './lib/db'
 import { AuthError } from './lib/drive'
 import {
-  buildShoppingList,
   collectPlanRecipes,
   normalizeShopping,
   prunePastEntries,
@@ -468,13 +467,6 @@ function useStoreImpl() {
     [saveDoc],
   )
 
-  /** Adds the meal plan entries in [from, to] (default: the whole plan) from today on to the shopping list. */
-  const generateShopping = useCallback(
-    (from = '', to = '9999-12-31') =>
-      updateShopping((prev) => buildShoppingList(mealPlan, recipeMap, from, to, toISODate(new Date()), prev)),
-    [mealPlan, recipeMap, updateShopping],
-  )
-
   /** Removes shopping items that were only needed for past meals. */
   const prunePastShopping = useCallback(() => {
     const today = toISODate(new Date())
@@ -517,7 +509,6 @@ function useStoreImpl() {
     removePlanEntry,
     shopping,
     updateShopping,
-    generateShopping,
     prunePastShopping,
     recipeTemplate,
     resetLocal,

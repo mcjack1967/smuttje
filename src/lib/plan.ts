@@ -126,19 +126,24 @@ function removeSources(list: ShoppingList, remove: (s: ShoppingSource) => boolea
 
 const SUB_RECIPE = '\u0000'
 
-/** Shopping-relevant ingredients of a recipe: brackets are ignored, lines that link to other recipes are skipped. */
-export function shoppingIngredients(recipe: PlanRecipe, recipes: PlanRecipe[]): Ingredient[] {
+interface ShoppingLine {
+  options: Ingredient[]
+  optional: boolean
+}
+
+function shoppingLines(recipe: PlanRecipe, recipes: PlanRecipe[]): ShoppingLine[] {
   const dir = dirname(recipe.path)
-  const out: Ingredient[] = []
+  const out: ShoppingLine[] = []
   for (const line of ingredientLines(getSection(recipe.doc, 'ingredients'))) {
     const marked = replaceLinks(line, (href, text) => {
       const link = resolveLink(href, dir, recipes)
       return link.kind === 'recipe' && link.recipe ? SUB_RECIPE : text
     })
-    const text = stripParentheses(marked.replace(/\*\*|__/g, ''))
+    const text = marked.replace(/\*\*|__/g, '')
     // Sub-recipes are planned as their own meal plan entries.
-    if (!text || text.includes(SUB_RECIPE)) continue
-    out.push(parseIngredient(text))
+    if (text.includes(SUB_RECIPE)) continue
+    const options = stripParentheses(text).split('|').map((part) => part.trim()).filter(Boolean).map(parseIngredient)
+    if (options.length) out.push({ options, optional: /\([^()]*\boptional\b[^()]*\)/i.test(text) })
   }
   return out
 }
@@ -194,14 +199,14 @@ export function collectPlanRecipes<T extends PlanRecipe>(
  * removed, entries that are already on the list are skipped, and new quantities are
  * merged into matching unchecked items.
  */
-export function buildShoppingList(
+function shoppingBatch(
   plan: MealPlan,
   recipes: Map<string, PlanRecipe>,
   from: string,
   to: string,
   today: string,
   previous?: ShoppingList,
-): ShoppingList {
+) {
   const prev = prunePastEntries(normalizeShopping(previous), today)
   // Lists created before `addedEntries` existed contain everything in their range.
   const legacy = (e: MealPlanEntry) =>
@@ -211,16 +216,38 @@ export function buildShoppingList(
 
   const all = [...recipes.values()]
   const start = from > today ? from : today
+  const entries = plan.entries.filter((e) => e.date >= start && e.date <= to && !added.has(e.id))
+  const meals = entries.sort((a, b) => a.date.localeCompare(b.date)).map((entry) => {
+    const recipe = recipes.get(entry.recipePath)
+    const lines = recipe ? shoppingLines(recipe, all) : []
+    return { entry, recipe, lines: lines.map((line, i) => ({ ...line, key: `${entry.id}:${i}` })) }
+  })
+  return { prev, added, meals }
+}
+
+export function shoppingChoices(...args: Parameters<typeof shoppingBatch>) {
+  return shoppingBatch(...args).meals.flatMap(({ entry, recipe, lines }) =>
+    lines.filter((line) => line.optional || line.options.length > 1)
+      .map((line) => ({ ...line, recipe: recipe!.doc.title, date: entry.date })),
+  )
+}
+
+export function buildShoppingList(
+  plan: MealPlan, recipes: Map<string, PlanRecipe>, from: string, to: string, today: string,
+  previous?: ShoppingList, selections: ReadonlyMap<string, number> = new Map(),
+): ShoppingList {
+  const { prev, added, meals } = shoppingBatch(plan, recipes, from, to, today, previous)
   const items = [...prev.items]
   const created: ShoppingItem[] = []
-  const entries = plan.entries.filter((e) => e.date >= start && e.date <= to && !added.has(e.id))
-  for (const e of entries.sort((a, b) => a.date.localeCompare(b.date))) {
+  for (const { entry: e, recipe: r, lines } of meals) {
     added.add(e.id)
-    const r = recipes.get(e.recipePath)
     if (!r) continue
     const base = servingsNumber(r.doc)
     const factor = base ? e.servings / base : 1
-    for (const ing of shoppingIngredients(r, all)) {
+    for (const line of lines) {
+      const selected = selections.get(line.key) ?? (line.optional ? -1 : 0)
+      if (line.optional && selected === -1) continue
+      const ing = line.options[selected]
       const { quantity, unit } = toBaseUnit(ing.quantity !== undefined ? ing.quantity * factor : undefined, ing.unit)
       const add = { name: ing.name, quantity, unit }
       const source: ShoppingSource = { recipe: r.doc.title, entryId: e.id, date: e.date, quantity }

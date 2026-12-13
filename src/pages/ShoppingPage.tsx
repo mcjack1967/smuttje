@@ -4,7 +4,7 @@ import { fromISODate, itemInRange, uid } from '../lib/plan'
 import { useStore } from '../store'
 
 export function ShoppingPage() {
-  const { shopping, updateShopping, generateShopping, prunePastShopping, t, settings } = useStore()
+  const { shopping, updateShopping, prunePastShopping, t, settings } = useStore()
   const [input, setInput] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -85,10 +85,6 @@ export function ShoppingPage() {
             ✕
           </button>
         )}
-        <div className="spacer" />
-        <button className="btn ghost" onClick={() => generateShopping()}>
-          {t('regenerate')}
-        </button>
       </div>
 
       {visible.length === 0 && <p className="empty muted">{t('shoppingEmpty')}</p>}

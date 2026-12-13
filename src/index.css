@@ -824,6 +824,12 @@ span.chip {
   margin: 0 0 12px;
   font-size: 1.8rem;
 }
+.ingredient-choices label {
+  display: block;
+}
+.ingredient-choices input[type='radio'] {
+  width: auto;
+}
 .pick-list {
   list-style: none;
   margin: 0;

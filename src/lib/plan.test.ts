@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildShoppingList, collectPlanRecipes, itemInRange, prunePastEntries, removePlanEntries, type MealPlan } from './plan'
+import { buildShoppingList, collectPlanRecipes, itemInRange, prunePastEntries, removePlanEntries, shoppingChoices, type MealPlan } from './plan'
 import { parseRecipe } from './recipe'
 
 const recipe = (title: string, ingredients: string) => ({
@@ -20,6 +20,21 @@ const summary = (items: { quantity?: number; unit?: string; name: string }[]) =>
   items.map((i) => `${i.quantity ?? ''}${i.unit ?? ''} ${i.name}`.trim()).sort()
 
 describe('buildShoppingList', () => {
+  it('adds only the chosen alternatives and optional ingredients for each new meal', () => {
+    const bowl = recipe('Bowl', '- 100 g Reis | 125g Bulgur\n- Petersilie (optional)\n- Salz (fein)\n- [[Pesto|Sauce]]')
+    const catalog = new Map([...recipes, [bowl.path, bowl]])
+    const plan = { entries: [entry('a', TODAY, bowl.path), entry('b', TODAY, bowl.path)] }
+    const choices = shoppingChoices(plan, catalog, TODAY, TODAY, TODAY)
+    expect(choices.map((c) => c.options.map((i) => i.name))).toEqual([
+      ['Reis', 'Bulgur'], ['Petersilie'], ['Reis', 'Bulgur'], ['Petersilie'],
+    ])
+    const result = buildShoppingList(plan, catalog, TODAY, TODAY, TODAY, undefined,
+      new Map(choices.map((c, i) => [c.key, [1, -1, 0, 0][i]])))
+    expect(summary(result.items)).toEqual(['100g Reis', '125g Bulgur', 'Petersilie', 'Salz'])
+    expect(result.items.find((i) => i.name === 'Petersilie')?.sources.map((s) => s.entryId)).toEqual(['b'])
+    expect(shoppingChoices(plan, catalog, TODAY, TODAY, TODAY, result)).toEqual([])
+  })
+
   it('keeps existing items, adds each meal only once and references recipe and date', () => {
     const week1: MealPlan = { entries: [entry('a', '2026-11-23', 'Omelett.md')] }
     const first = buildShoppingList(week1, recipes, '2026-11-23', '2026-11-29', TODAY, {

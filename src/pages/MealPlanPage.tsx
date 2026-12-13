@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { RecipePicker } from '../components/RecipeBits'
+import { GenerateShoppingButton } from '../components/GenerateShoppingButton'
 import { addDays, isoWeek, startOfWeek, toISODate } from '../lib/plan'
 import { servingsNumber } from '../lib/recipe'
 import { useStore } from '../store'
 import { recipeUrl } from '../routes'
 
 export function MealPlanPage() {
-  const { mealPlan, recipeMap, t, settings, addToPlan, updatePlanEntry, removePlanEntry, generateShopping } = useStore()
+  const { mealPlan, recipeMap, t, settings, addToPlan, updatePlanEntry, removePlanEntry } = useStore()
   const navigate = useNavigate()
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()))
   const [today] = useState(() => toISODate(new Date()))
@@ -74,15 +75,10 @@ export function MealPlanPage() {
         })}
       </div>
 
-      <button
+      <GenerateShoppingButton
         className="btn primary block"
-        onClick={() => {
-          generateShopping(from, to)
-          navigate('/shopping')
-        }}
-      >
-        {t('createShoppingList')}
-      </button>
+        from={from} to={to} label={t('createShoppingList')} onAdded={() => navigate('/shopping')}
+      />
 
       {pickFor && (
         <RecipePicker
