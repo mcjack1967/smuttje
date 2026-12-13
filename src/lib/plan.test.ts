@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { buildShoppingList, collectPlanRecipes, itemInRange, prunePastEntries, removePlanEntries, shoppingChoices, type MealPlan } from './plan'
+import { buildShoppingList, collectPlanRecipes, fromISODate, itemInRange, prunePastEntries, removePlanEntries, shoppingChoices, startOfWeek, toISODate, type MealPlan } from './plan'
 import { parseRecipe } from './recipe'
+
+describe('startOfWeek', () => {
+  it('finds the configured start across a year boundary and includes the start day itself', () => {
+    expect(toISODate(startOfWeek(fromISODate('2027-01-03'), 4))).toBe('2026-12-31')
+    expect(toISODate(startOfWeek(fromISODate('2027-01-03'), 0))).toBe('2027-01-03')
+    expect(toISODate(startOfWeek(fromISODate('2027-01-03'), 1))).toBe('2026-12-28')
+  })
+})
 
 const recipe = (title: string, ingredients: string) => ({
   path: `${title}.md`,

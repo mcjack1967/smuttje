@@ -4,6 +4,7 @@ import { hasValidToken } from '../lib/auth'
 import { isDesktop } from '../lib/desktopAuth'
 import { Drive, parseFolderId, type DriveFile } from '../lib/drive'
 import { uid } from '../lib/plan'
+import { isWeekday, WEEKDAYS } from '../lib/settings'
 import type { TagCluster } from '../lib/tags'
 import { PAGE_SIZES, useStore, type PageSize, type RecipeSort } from '../store'
 
@@ -131,6 +132,17 @@ export function SettingsPage() {
           <select value={settings.language} onChange={(e) => updateSettings({ language: e.target.value as Language })}>
             <option value="de">Deutsch</option>
             <option value="en">English</option>
+          </select>
+        </label>
+        <label className="field">
+          {t('weekStartsOn')}
+          <select value={settings.weekStartsOn} onChange={(e) => {
+            const day = Number(e.target.value)
+            if (isWeekday(day)) updateSettings({ weekStartsOn: day })
+          }}>
+            {WEEKDAYS.map((day) => <option key={day} value={day}>
+              {new Date(2023, 0, 1 + day).toLocaleDateString(settings.language, { weekday: 'long' })}
+            </option>)}
           </select>
         </label>
         <label className="field">

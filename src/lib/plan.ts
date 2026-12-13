@@ -1,6 +1,7 @@
 import { ingredientLines, nameKey, parseIngredient, stripParentheses, toBaseUnit, type Ingredient } from './ingredients'
 import { recipeLinks, replaceLinks, resolveLink } from './links'
 import { dirname } from './paths'
+import type { Weekday } from './settings'
 import { getSection, servingsNumber, type RecipeDoc } from './recipe'
 
 export interface MealPlanEntry {
@@ -67,17 +68,10 @@ export function addDays(d: Date, n: number): Date {
   return r
 }
 
-export function startOfWeek(d: Date): Date {
+export function startOfWeek(d: Date, weekStartsOn: Weekday): Date {
   const r = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-  r.setDate(r.getDate() - ((r.getDay() + 6) % 7)) // Monday
+  r.setDate(r.getDate() - ((r.getDay() - weekStartsOn + 7) % 7))
   return r
-}
-
-export function isoWeek(d: Date): number {
-  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
-  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7))
-  const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
-  return Math.ceil(((t.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
 }
 
 const itemKey = (i: { name: string; unit?: string; quantity?: number }) =>

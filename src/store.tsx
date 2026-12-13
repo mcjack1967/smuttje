@@ -17,7 +17,7 @@ import {
 import { basename, dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
 import { downloadImage, syncWithDrive, type DocName } from './lib/sync'
-import { parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort } from './lib/settings'
+import { isWeekday, parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort, type Weekday } from './lib/settings'
 import type { TagCluster } from './lib/tags'
 import { templateMarkdown } from './lib/template'
 
@@ -39,6 +39,7 @@ export interface Settings {
   /** Client secret of the Google "Desktop app" OAuth client (desktop app only) */
   clientSecret: string
   pageSize: PageSize
+  weekStartsOn: Weekday
   recipeSort: RecipeSort
   tagClusters: TagCluster[]
 }
@@ -56,7 +57,7 @@ export interface SyncState {
 }
 
 const SETTINGS_KEY = 'recipes.settings'
-const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters'] as const
+const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn'] as const
 
 function loadSettings(): Settings {
   const defaults: Settings = {
@@ -66,13 +67,15 @@ function loadSettings(): Settings {
     folderName: '',
     clientSecret: '',
     pageSize: 20,
+    weekStartsOn: 1,
     // Before it became a setting, the sort order was stored separately.
     recipeSort: localStorage.getItem('recipes.sort') === 'name' ? 'name' : 'cooked',
     tagClusters: [],
   }
   try {
     const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>
-    return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId }
+    return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
+      weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
   } catch {
     return defaults
   }
