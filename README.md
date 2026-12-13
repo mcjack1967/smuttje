@@ -1,6 +1,6 @@
 # Rezepte – Markdown recipe app
 
-A web app (installable PWA, Android-ready via Capacitor) for viewing and editing recipes stored as Markdown files, with tags, a weekly meal plan, a generated shopping list and Google Drive sync.
+A web app (installable PWA, Electron desktop and Android via Capacitor) for viewing and editing Markdown recipes, with tags, a weekly meal plan, a shopping list and optional Google Drive, OneDrive or WebDAV sync.
 
 ## Features
 
@@ -11,8 +11,8 @@ A web app (installable PWA, Android-ready via Capacitor) for viewing and editing
 - **Recipe links**: `[[Pizzateig]]` or `[[Pizzateig|the dough]]` (by file name or title) and relative links like `[Teig](../Basis/Pizzateig.md)` open the other recipe; links to missing recipes are greyed out. The editor's *Link recipe* button inserts one
 - **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name (in the settings). Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
 - **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, items only needed for past meals are removed automatically, and removing a meal from the plan removes its ingredients
-- **Google Drive sync** of recipes, images, meal plan, shopping list and settings across devices
-- **Offline first**: everything is stored in IndexedDB, and changes sync when you're back online
+- **Google Drive, OneDrive or WebDAV sync** of recipes, images, meal plan, shopping list and shared settings across devices
+- **Offline first**: the local library uses open-source SQLite (`wa-sqlite`) in the PWA, Electron and Android. The SQLite database includes recipes, image bytes, plan, shopping list, app documents and their sync state. SQLite pages are persisted by the browser's IndexedDB-backed virtual filesystem; no database server or RxDB license is required.
 - UI in **German / English**
 
 ## Recipe file format
@@ -63,7 +63,11 @@ npm run build     # static build in dist/
    - **Chrome / Edge**: install icon in the address bar, or menu → *Cast, save and share → Install page as app…*
 3. The app opens in its own window and works offline. Run the preview server (or redeploy) again to pick up new versions.
 
-Each origin has its own local storage: data on `localhost:5173` (dev) isn't shared with `localhost:4173`, so sync via Google Drive first.
+Each origin has its own local library: `localhost:5173` (dev) does not share data with `localhost:4173`. To share across installations, connect them to the same cloud library.
+
+### Upgrading an existing library
+
+Close older tabs of the app before upgrading. On first open, the app copies the old IndexedDB records into SQLite in one transaction, including unsynced edits, pending deletions, image bytes and conflict-resolution metadata. Keep the existing app origin/profile and allow space for both copies. The migration does not upload data or remove the old library; subsequent launches use SQLite without re-importing it. Clearing local app data removes both copies. Use HTTPS or localhost in a browser with Web Locks support.
 
 ## Google Drive setup (one-time)
 
@@ -100,6 +104,23 @@ Rezepte/                  ← the folder you selected
 - Images are downloaded only when needed and then cached.
 - The meal plan, shopping list and settings are merged when changed on several devices. Conflicting edits to the same shopping item stop sync with an error instead of overwriting either version; resolve the conflict before retrying. Settings are merged per setting.
 - Settings are shared across devices, except the Google client ID/secret and the Drive folder: they're needed to reach Drive in the first place and differ between web and desktop app. A new device takes over the settings from Drive.
+
+## OneDrive setup
+
+1. In [Microsoft Entra app registrations](https://entra.microsoft.com/), register a **public client** for accounts in any organizational directory and personal Microsoft accounts. Add the Microsoft Graph **delegated** permission `Files.ReadWrite.AppFolder`. The app requests `offline_access` for session renewal. Do not create a client secret or enable implicit grant.
+2. Under **Authentication**, register the redirects for the platforms you use:
+   - **Single-page application**: the exact URL of `index.html` on your deployed site, including its subdirectory (development: `http://localhost:5173/index.html`).
+   - **Mobile and desktop applications**: `http://localhost` for Electron's loopback callback; `de.recipes.app://oauth/onedrive` for Android.
+3. In **Settings → Cloud sync**, select **Microsoft OneDrive**, enter the application's **client ID**, and connect. Alternatively set `VITE_MICROSOFT_CLIENT_ID` before building. Use the same registration on all devices: OneDrive's `Apps` folder is scoped to the registered app.
+4. The app syncs the same Markdown files, images and `.recipe-app` documents as Google Drive, but only inside its OneDrive app folder. OAuth sessions are device-specific and never synced.
+
+## WebDAV setup
+
+Create a dedicated recipe folder on your HTTPS WebDAV server. In **Settings → Cloud sync → WebDAV**, enter its direct collection URL (not a share link), username and app password, then select **Connect to WebDAV**. For Nextcloud the URL typically ends in `/remote.php/dav/files/USERNAME/Recipes/`. The URL and username stay on the device; re-enter the password after reopening or reloading the app.
+
+The server must support Basic authentication, recursive discovery using depth-one `PROPFIND` (including `.recipe-app`), `MKCOL`, `GET`, conditional `PUT`/`DELETE`, and strong file ETags. For cross-origin requests, configure CORS to allow the app origin, these methods and the `Authorization`, `Depth`, `Content-Type`, `If-Match` and `If-None-Match` headers; expose `ETag` and allow unauthenticated `OPTIONS` preflights. Use the final URL: authenticated redirects are not followed.
+
+**Switching libraries:** a local library is bound to one provider, account and folder, not mirrored to multiple clouds. Changing the dropdown does not transfer or delete files. To move a Google library, finish syncing on Google first, back up the entire recipe folder (including images and `.recipe-app`), then copy its contents into the OneDrive app folder. Connect from a fresh app profile to verify the copy. Do not clear the original profile while it has unsynced changes.
 
 ## Hosting
 
@@ -155,8 +176,10 @@ src/
 │   ├── ingredients.ts   ingredient parsing, unit normalisation, aggregation
 │   ├── plan.ts          meal plan / shopping list model and generation
 │   ├── merge.ts         three-way merge of the synced app documents
-│   ├── db.ts            IndexedDB (local cache + offline storage)
+│   ├── db.ts            SQLite records, transactions and legacy IndexedDB migration
+│   ├── sqlite.ts        SQLite WASM connection and persistent virtual filesystem
 │   ├── drive.ts         Google Drive REST client
+│   ├── oneDrive.ts      Microsoft Graph app-folder client
 │   ├── auth.ts          Google OAuth token handling (pluggable provider)
 │   ├── nativeAuth.ts    native Google sign-in for the Android app
 │   ├── tags.ts          tag groups and tag filter matching

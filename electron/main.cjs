@@ -14,6 +14,7 @@ const SCHEME = 'app'
 const ORIGIN = `${SCHEME}://recipes`
 const DIST = path.join(__dirname, '..', 'dist')
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
+const MICROSOFT = 'https://login.microsoftonline.com/common/oauth2/v2.0'
 const LOGIN_TIMEOUT_MS = 5 * 60_000
 
 protocol.registerSchemesAsPrivileged([
@@ -35,30 +36,30 @@ function serveDist() {
 
 // ---- Refresh token storage --------------------------------------------------
 
-const authFile = () => path.join(app.getPath('userData'), 'google-auth.bin')
+const authFile = (ms) => path.join(app.getPath('userData'), ms ? 'onedrive-auth.bin' : 'google-auth.bin')
 
-function readAuth() {
+function readAuth(ms) {
   try {
-    return JSON.parse(safeStorage.decryptString(fs.readFileSync(authFile())))
+    return JSON.parse(safeStorage.decryptString(fs.readFileSync(authFile(ms))))
   } catch {
     return null
   }
 }
 
-function writeAuth(data) {
-  fs.writeFileSync(authFile(), safeStorage.encryptString(JSON.stringify(data)))
+function writeAuth(data, ms) {
+  fs.writeFileSync(authFile(ms), safeStorage.encryptString(JSON.stringify(data)))
 }
 
-function deleteAuth() {
-  fs.rmSync(authFile(), { force: true })
+function deleteAuth(ms) {
+  fs.rmSync(authFile(ms), { force: true })
 }
 
 // ---- Google OAuth (installed app, loopback + PKCE) --------------------------
 
 const base64url = (buf) => buf.toString('base64url')
 
-async function tokenRequest(params) {
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+async function tokenRequest(params, ms) {
+  const res = await fetch(ms ? `${MICROSOFT}/token` : 'https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params),
@@ -78,7 +79,7 @@ const resultPage = (ok) =>
   <h2>${ok ? '✓ Angemeldet / Signed in' : 'Anmeldung fehlgeschlagen / Sign-in failed'}</h2>
   <p>${ok ? 'Du kannst dieses Fenster schließen. / You can close this window.' : ''}</p></body>`
 
-function waitForAuthCode(clientId) {
+function waitForAuthCode(clientId, ms) {
   const verifier = base64url(crypto.randomBytes(32))
   const challenge = base64url(crypto.createHash('sha256').update(verifier).digest())
   const state = base64url(crypto.randomBytes(16))
@@ -87,7 +88,8 @@ function waitForAuthCode(clientId) {
     const server = http.createServer((req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1')
       if (url.pathname !== '/') return res.writeHead(404).end()
-      const code = url.searchParams.get('state') === state ? url.searchParams.get('code') : null
+      if (url.searchParams.get('state') !== state) return res.writeHead(400).end()
+      const code = url.searchParams.get('code')
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(resultPage(!!code))
       finish()
       if (win) {
@@ -110,75 +112,79 @@ function waitForAuthCode(clientId) {
       reject(e)
     })
     server.listen(0, '127.0.0.1', () => {
-      redirectUri = `http://127.0.0.1:${server.address().port}`
-      const auth = new URL('https://accounts.google.com/o/oauth2/v2/auth')
+      redirectUri = `http://${ms ? 'localhost' : '127.0.0.1'}:${server.address().port}`
+      const auth = new URL(ms ? `${MICROSOFT}/authorize` : 'https://accounts.google.com/o/oauth2/v2/auth')
       auth.search = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: DRIVE_SCOPE,
+        scope: ms ? 'https://graph.microsoft.com/Files.ReadWrite.AppFolder offline_access' : DRIVE_SCOPE,
         code_challenge: challenge,
         code_challenge_method: 'S256',
         state,
-        access_type: 'offline',
-        prompt: 'consent',
+        ...(ms ? { prompt: 'select_account' } : { access_type: 'offline', prompt: 'consent' }),
       }).toString()
       void shell.openExternal(auth.toString())
     })
   })
 }
 
-async function interactiveLogin(clientId, clientSecret) {
-  const { code, verifier, redirectUri } = await waitForAuthCode(clientId)
+async function interactiveLogin(clientId, clientSecret, ms) {
+  const { code, verifier, redirectUri } = await waitForAuthCode(clientId, ms)
   const tokens = await tokenRequest({
     client_id: clientId,
-    client_secret: clientSecret,
+    ...(ms ? {} : { client_secret: clientSecret }),
     code,
     code_verifier: verifier,
     grant_type: 'authorization_code',
     redirect_uri: redirectUri,
-  })
-  if (tokens.refresh_token) writeAuth({ clientId, refreshToken: tokens.refresh_token })
+  }, ms)
+  if (tokens.refresh_token) writeAuth({ clientId, refreshToken: tokens.refresh_token }, ms)
   return tokens
 }
 
-async function silentRefresh(clientId, clientSecret) {
-  const stored = readAuth()
+async function silentRefresh(clientId, clientSecret, ms) {
+  const stored = readAuth(ms)
   if (!stored || stored.clientId !== clientId) return null
   try {
-    return await tokenRequest({
+    const tokens = await tokenRequest({
       client_id: clientId,
-      client_secret: clientSecret,
+      ...(ms ? {} : { client_secret: clientSecret }),
       refresh_token: stored.refreshToken,
       grant_type: 'refresh_token',
-    })
+    }, ms)
+    if (tokens.refresh_token) writeAuth({ clientId, refreshToken: tokens.refresh_token }, ms)
+    return tokens
   } catch (e) {
     // Revoked or expired refresh token: the user has to sign in again.
     if (e.code === 'invalid_grant') {
-      deleteAuth()
+      deleteAuth(ms)
       return null
     }
     throw e
   }
 }
 
-let pendingLogin = null
+const pendingLogins = new Map()
 
-ipcMain.handle('auth:getToken', async (_event, { clientId, clientSecret, interactive }) => {
+ipcMain.handle('auth:getToken', async (_event, { provider, clientId, clientSecret, interactive }) => {
   if (!clientId) return null
-  const refreshed = await silentRefresh(clientId, clientSecret)
+  const ms = provider === 'onedrive'
+  const refreshed = await silentRefresh(clientId, clientSecret, ms)
   let tokens = refreshed
   if (!tokens && interactive) {
-    pendingLogin ??= interactiveLogin(clientId, clientSecret).finally(() => (pendingLogin = null))
-    tokens = await pendingLogin
+    const key = `${ms}:${clientId}`
+    if (!pendingLogins.has(key)) pendingLogins.set(key, interactiveLogin(clientId, clientSecret, ms).finally(() => pendingLogins.delete(key)))
+    tokens = await pendingLogins.get(key)
   }
   return tokens ? { token: tokens.access_token, expiresIn: Number(tokens.expires_in) || 3600 } : null
 })
 
-ipcMain.handle('auth:signOut', async () => {
-  const stored = readAuth()
-  deleteAuth()
-  if (stored) {
+ipcMain.handle('auth:signOut', async (_event, provider) => {
+  const ms = provider === 'onedrive'
+  const stored = readAuth(ms)
+  deleteAuth(ms)
+  if (stored && !ms) {
     await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(stored.refreshToken)}`, { method: 'POST' }).catch(
       () => {},
     )

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAll, db } from './db'
 import type { DriveFile, RemoteEntry } from './drive'
-import { syncWithDrive } from './sync'
+import { downloadImage, syncWithDrive, TargetMismatch } from './sync'
 
 // In-memory stand-in for Google Drive, keyed by path relative to the root folder.
 const remote = new Map<string, { id: string; content: string | Blob; mimeType: string; modifiedTime: string }>()
@@ -19,6 +19,7 @@ function putRemote(path: string, content: string, mimeType = 'text/markdown') {
 
 vi.mock('./drive', () => ({
   Drive: class {
+    async target(root: string) { return { account: 'google-test', root } }
     async listRecursive() {
       const files: RemoteEntry[] = [...remote.entries()].map(([path, f]) => ({ path, name: path, ...f }))
       return { files, folders: new Map([['', 'root']]) }
@@ -28,6 +29,9 @@ vi.mock('./drive', () => ({
     }
     async downloadText(id: string) {
       return [...remote.values()].find((f) => f.id === id)!.content as string
+    }
+    async downloadBlob(id: string) {
+      return new Blob([[...remote.values()].find(f => f.id === id)!.content])
     }
     async upload(opts: { id?: string; name: string; parentId?: string; mimeType: string; body: string | Blob }): Promise<DriveFile> {
       const dir = opts.parentId?.replace(/^folder-/, '') ?? ''
@@ -57,6 +61,55 @@ beforeEach(async () => {
 })
 
 describe('syncWithDrive', () => {
+  it('accepts a legacy folder with a surviving ID and offline deletions; detaches only missing image IDs', async () => {
+    const d = await db()
+    const img = putRemote('a.jpg', 'image', 'image/jpeg')
+    await d.put('images', { path: 'a.jpg', driveId: img.id, mimeType: 'image/jpeg', dirty: false })
+    await d.put('images', { path: 'old.jpg', driveId: 'stale', data: Uint8Array.of(7).buffer, mimeType: 'image/jpeg', dirty: false })
+    await putLocal('Gone.md', 'removed remotely', { driveId: 'gone', dirty: false })
+    // Lazy reads can race startup sync. Only fetch the proven ID, without
+    // claiming the target or replaying pending changes just for an image.
+    expect(await (await downloadImage('t', img.id, 'root', 'google')).text()).toBe('image')
+    await expect(downloadImage('t', 'stale', 'root', 'google')).rejects.toBeInstanceOf(TargetMismatch)
+    expect(await d.getAllKeys('docs')).toEqual([])
+    await syncWithDrive('t', 'root')
+    expect(await d.get('recipes', 'Gone.md')).toBeUndefined()
+    const old = await d.get('images', 'old.jpg')
+    expect(old?.driveId).toBeUndefined()
+    expect(new Uint8Array(old!.data!)).toEqual(Uint8Array.of(7))
+  })
+
+  it('refuses zero legacy proof or a conflicting same-path ID even with a matching image', async () => {
+    const d = await db()
+    await putLocal('R.md', 'offline edit', { driveId: 'old-recipe-id' })
+    await expect(syncWithDrive('t', 'root')).rejects.toBeInstanceOf(TargetMismatch)
+    const img = putRemote('a.jpg', 'image', 'image/jpeg')
+    await d.put('images', { path: 'a.jpg', driveId: img.id, mimeType: 'image/jpeg', dirty: false })
+    putRemote('R.md', 'different remote file')
+    await expect(syncWithDrive('t', 'root')).rejects.toBeInstanceOf(TargetMismatch)
+    await expect(downloadImage('t', img.id, 'root', 'google')).rejects.toBeInstanceOf(TargetMismatch)
+    expect(remote.get('R.md')?.content).toBe('different remote file')
+    expect(await d.get('recipes', 'R.md')).toMatchObject({ content: 'offline edit', dirty: true })
+    expect(await d.getAllKeys('docs')).toEqual([])
+  })
+
+  it('refuses another folder or provider before replaying a Google deletion', async () => {
+    putRemote('A.md', 'a')
+    await syncWithDrive('t', 'original')
+    const d = await db()
+    const rec = (await d.get('recipes', 'A.md'))!
+    await d.put('recipes', { ...rec, deleted: true, dirty: true })
+    await expect(syncWithDrive('t', 'other')).rejects.toBeInstanceOf(TargetMismatch)
+    const fetch = vi.fn().mockResolvedValue(Response.json({ id: 'original', folder: {}, parentReference: { driveId: 'google-test' } }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      await expect(syncWithDrive('t', 'original', 'onedrive')).rejects.toBeInstanceOf(TargetMismatch)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    } finally { vi.unstubAllGlobals() }
+    expect(trashed).toEqual([])
+    expect(await d.get('recipes', 'A.md')).toMatchObject({ deleted: true, dirty: true })
+  })
+
   it('downloads remote recipes, registers images and pulls app docs', async () => {
     putRemote('Asia/Ramen.md', '## Zutaten\n- 6 Eier\n')
     putRemote('Asia/bilder/egg.jpg', 'x', 'image/jpeg')

@@ -2,7 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { translate, type Language, type TKey } from './i18n'
 import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/auth'
 import { clearAll, db, imageData, type RecipeRecord } from './lib/db'
+import { DEVICE_SETTINGS, saveDeviceSettings } from './lib/deviceSettings'
 import { AuthError } from './lib/drive'
+import { disconnectOneDrive, oneDriveToken } from './lib/oneDriveAuth'
+import { webDavFolder } from './lib/webDav'
 import {
   collectPlanRecipes,
   normalizeShopping,
@@ -16,7 +19,7 @@ import {
 } from './lib/plan'
 import { basename, dirname, relativePath } from './lib/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
-import { downloadImage, syncWithDrive, type DocName } from './lib/sync'
+import { downloadImage, syncWithDrive, TargetMismatch, type DocName, type Provider } from './lib/sync'
 import { isWeekday, parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort, type Weekday } from './lib/settings'
 import type { TagCluster } from './lib/tags'
 import { templateMarkdown } from './lib/template'
@@ -33,6 +36,10 @@ export interface Recipe {
 
 export interface Settings {
   language: Language
+  provider: Provider
+  webDavUrl: string
+  webDavUser: string
+  microsoftClientId: string
   clientId: string
   folderId: string
   folderName: string
@@ -56,32 +63,33 @@ export interface SyncState {
   conflicts: string[]
 }
 
-const SETTINGS_KEY = 'recipes.settings'
 const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn'] as const
 
-function loadSettings(): Settings {
+function loadSettings(stored: Partial<Settings>): Settings {
   const defaults: Settings = {
     language: navigator.language.startsWith('de') ? 'de' : 'en',
+    provider: 'google',
+    webDavUrl: '',
+    webDavUser: '',
+    microsoftClientId: import.meta.env.VITE_MICROSOFT_CLIENT_ID ?? '',
     clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
     folderId: '',
     folderName: '',
     clientSecret: '',
     pageSize: 20,
     weekStartsOn: 1,
-    // Before it became a setting, the sort order was stored separately.
-    recipeSort: localStorage.getItem('recipes.sort') === 'name' ? 'name' : 'cooked',
+    recipeSort: 'cooked',
     tagClusters: [],
   }
-  try {
-    const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>
-    return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
-      weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
-  } catch {
-    return defaults
-  }
+  return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
+    provider: stored.provider === 'onedrive' || stored.provider === 'webdav' ? stored.provider : 'google',
+    microsoftClientId: stored.microsoftClientId || defaults.microsoftClientId,
+    weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
 }
 
 const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` : name)
+const folderFor = (s: Settings) => s.provider === 'webdav' ? s.webDavUrl : s.folderId
+const libraryLock = <T,>(work: () => Promise<T>) => navigator.locks.request('recipes-cloud-sync', work)
 
 async function resizeImage(file: File, maxSize = 1600): Promise<Blob> {
   if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type)) return file
@@ -99,8 +107,8 @@ async function resizeImage(file: File, maxSize = 1600): Promise<Blob> {
   }
 }
 
-function useStoreImpl() {
-  const [settings, setSettings] = useState<Settings>(loadSettings)
+function useStoreImpl(initialSettings: Partial<Settings>) {
+  const [settings, setSettings] = useState(() => loadSettings(initialSettings))
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const [records, setRecords] = useState<RecipeRecord[]>([])
@@ -112,9 +120,13 @@ function useStoreImpl() {
   const [loaded, setLoaded] = useState(false)
   const [sync, setSync] = useState<SyncState>({ status: 'local', conflicts: [] })
   const syncing = useRef(false)
+  const davPassword = useRef('')
+  const tokenFor = useCallback((s: Settings, interactive: boolean) => s.provider === 'webdav' ? davPassword.current
+    : s.provider === 'onedrive' ? oneDriveToken(s.microsoftClientId, interactive) : getToken(s, interactive), [])
   const syncAgain = useRef(false)
   const syncTimer = useRef<number | undefined>(undefined)
-  const imageUrls = useRef(new Map<string, string>())
+  const [imageUrls, setImageUrls] = useState(() => new Map<string, string>())
+  useEffect(() => () => imageUrls.forEach(url => URL.revokeObjectURL(url)), [imageUrls])
 
   const t = useCallback(
     (key: TKey, vars?: Record<string, string | number>) => translate(settings.language, key, vars),
@@ -135,7 +147,7 @@ function useStoreImpl() {
       if (JSON.stringify(next) !== JSON.stringify(settingsRef.current)) {
         settingsRef.current = next
         setSettings(next)
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
+        await saveDeviceSettings(next)
       }
     } else {
       // Not dirty: Drive's settings win if they exist, otherwise these are uploaded.
@@ -173,7 +185,7 @@ function useStoreImpl() {
   const runSync = useCallback(
     async (interactive: boolean) => {
       const s = settingsRef.current
-      if (!s.clientId || !s.folderId) {
+      if (s.provider === 'webdav' ? !s.webDavUrl || !s.webDavUser : s.provider === 'onedrive' ? !s.microsoftClientId : !s.clientId || !s.folderId) {
         setSync((p) => ({ ...p, status: 'local' }))
         return
       }
@@ -187,21 +199,25 @@ function useStoreImpl() {
       }
       syncing.current = true
       try {
-        const token = await getToken(s, interactive)
+        setSync((p) => ({ ...p, status: 'syncing', error: undefined }))
+        const token = await tokenFor(s, interactive)
         if (!token) {
           setSync((p) => ({ ...p, status: 'signedOut' }))
           return
         }
-        setSync((p) => ({ ...p, status: 'syncing', error: undefined }))
-        const result = await syncWithDrive(token, s.folderId)
+        const result = await libraryLock(() => syncWithDrive(token, folderFor(s), s.provider, s.webDavUser))
+        if (result.imagesChanged) setImageUrls(new Map())
         await reload()
         setSync({ status: 'idle', lastSync: Date.now(), conflicts: result.conflicts })
       } catch (e) {
         if (e instanceof AuthError) {
-          clearToken()
-          setSync((p) => ({ ...p, status: 'signedOut' }))
+          if (s.provider === 'onedrive') await disconnectOneDrive(s.microsoftClientId).catch(() => {})
+          else if (s.provider === 'webdav') davPassword.current = ''
+          else clearToken()
+          setSync((p) => s.provider === 'webdav' ? { ...p, status: 'error', error: e.message } : { ...p, status: 'signedOut' })
         } else {
-          setSync((p) => ({ ...p, status: 'error', error: e instanceof Error ? e.message : String(e) }))
+          setSync((p) => ({ ...p, status: 'error', error: e instanceof TargetMismatch
+            ? translate(s.language, 'targetMismatch') : e instanceof Error ? e.message : String(e) }))
         }
       } finally {
         syncing.current = false
@@ -211,7 +227,7 @@ function useStoreImpl() {
         }
       }
     },
-    [reload],
+    [reload, tokenFor],
   )
 
   const scheduleSync = useCallback(() => {
@@ -220,8 +236,9 @@ function useStoreImpl() {
   }, [runSync])
 
   useEffect(() => {
-    void reload().then(() => runSync(false))
-    if (settingsRef.current.clientId) preloadGoogleScript().catch(() => {})
+    void reload().then(() => runSync(false)).catch((error: unknown) =>
+      setSync(p => ({ ...p, status: 'error', error: error instanceof Error ? error.message : String(error) })))
+    if (settingsRef.current.provider === 'google' && settingsRef.current.clientId) preloadGoogleScript().catch(() => {})
     const onWake = () => void runSync(false)
     window.addEventListener('focus', onWake)
     window.addEventListener('online', onWake)
@@ -238,10 +255,7 @@ function useStoreImpl() {
   const saveDoc = useCallback(
     async (name: DocName, data: unknown) => {
       const d = await db()
-      const tx = d.transaction('docs', 'readwrite')
-      const prev = await tx.store.get(name)
-      await tx.store.put({ ...prev, name, data, dirty: true })
-      await tx.done
+      await d.updateDoc(name, (prev) => ({ ...prev, name, data, dirty: true }))
       scheduleSync()
     },
     [scheduleSync],
@@ -249,26 +263,44 @@ function useStoreImpl() {
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
+      const connectionChange = ['folderId', 'clientId', 'clientSecret', 'provider', 'microsoftClientId', 'webDavUrl', 'webDavUser'].some(k => k in patch)
+      if (connectionChange && syncing.current) return
+      if (patch.provider) davPassword.current = ''
       const next = { ...settingsRef.current, ...patch }
       settingsRef.current = next
       setSettings(next)
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
+      void saveDeviceSettings(next).catch((error: unknown) =>
+        setSync({ status: 'error', conflicts: [], error: error instanceof Error ? error.message : String(error) }))
       if (SYNCED_KEYS.some((k) => k in patch)) void saveDoc('settings', pickSyncedSettings(next))
       if (patch.clientId) preloadGoogleScript().catch(() => {})
-      if (patch.folderId !== undefined || patch.clientId !== undefined || patch.clientSecret !== undefined) void runSync(false)
+      if (connectionChange) {
+        setSync({ status: 'local', conflicts: [] })
+        void runSync(false)
+      }
     },
     [runSync, saveDoc],
   )
 
   const connect = useCallback(() => runSync(true), [runSync])
+  const connectWebDav = (folder: string, user: string, password: string) => {
+    if (settingsRef.current.provider !== 'webdav' || syncing.current) return
+    const url = webDavFolder(folder.trim())
+    if (!user.trim() || user.includes(':') || !password) throw new Error('Invalid WebDAV credentials')
+    davPassword.current = password
+    updateSettings({ webDavUrl: url, webDavUser: user.trim() })
+  }
 
   const getAccessToken = useCallback(
     (interactive: boolean) => getToken(settingsRef.current, interactive),
     [],
   )
 
-  const disconnect = useCallback(() => {
-    revoke()
+  const disconnect = useCallback(async () => {
+    if (syncing.current) return
+    const s = settingsRef.current
+    if (s.provider === 'onedrive') await disconnectOneDrive(s.microsoftClientId)
+    else if (s.provider === 'webdav') davPassword.current = ''
+    else revoke()
     setSync((p) => ({ ...p, status: 'signedOut' }))
   }, [])
 
@@ -368,8 +400,8 @@ function useStoreImpl() {
   )
 
   const getImageUrl = useCallback(
-    async (path: string): Promise<string | null> => {
-      const cached = imageUrls.current.get(path)
+    async (path: string): Promise<string | null> => libraryLock(async () => {
+      const cached = imageUrls.get(path)
       if (cached) return cached
       const d = await db()
       let rec = await d.get('images', path)
@@ -382,20 +414,21 @@ function useStoreImpl() {
       if (!rec) return null
       let data = await imageData(rec)
       if (!data && rec.driveId) {
-        const token = await getAccessToken(false)
+        const s = settingsRef.current
+        const token = await tokenFor(s, false)
         if (!token) return null
-        data = await (await downloadImage(token, rec.driveId)).arrayBuffer()
-        await d.put('images', { path: rec.path, mimeType: rec.mimeType, data, driveId: rec.driveId, dirty: rec.dirty })
+        data = await (await downloadImage(token, rec.driveId, folderFor(s), s.provider, s.webDavUser)).arrayBuffer()
+        await d.put('images', { ...rec, data })
       } else if (data && !rec.data) {
         // Migrate legacy Blob records while they are still readable.
         await d.put('images', { path: rec.path, mimeType: rec.mimeType, data, driveId: rec.driveId, dirty: rec.dirty })
       }
       if (!data) return null
       const url = URL.createObjectURL(new Blob([data], { type: rec.mimeType }))
-      imageUrls.current.set(path, url)
+      imageUrls.set(path, url)
       return url
-    },
-    [getAccessToken],
+    }),
+    [imageUrls, tokenFor],
   )
 
   const importFiles = useCallback(
@@ -417,8 +450,9 @@ function useStoreImpl() {
           })
           n++
         } else if (file.type.startsWith('image/')) {
-          await d.put('images', { path: rel, data: await file.arrayBuffer(), mimeType: file.type, dirty: true })
-          imageUrls.current.delete(rel)
+          const previous = await d.get('images', rel)
+          await d.put('images', { ...previous, path: rel, data: await file.arrayBuffer(), mimeType: file.type, dirty: true })
+          setImageUrls(new Map())
           n++
         }
       }
@@ -481,8 +515,9 @@ function useStoreImpl() {
   }, [saveDoc])
 
   const resetLocal = useCallback(async () => {
-    await clearAll()
-    imageUrls.current.clear()
+    if (syncing.current) return
+    await libraryLock(() => clearAll(DEVICE_SETTINGS))
+    setImageUrls(new Map())
     await reload()
     void runSync(false)
   }, [reload, runSync])
@@ -495,6 +530,8 @@ function useStoreImpl() {
     sync,
     pending,
     connect,
+    connectWebDav,
+    hasWebDavPassword: !!davPassword.current,
     disconnect,
     syncNow: () => runSync(true),
     getAccessToken,
@@ -522,8 +559,8 @@ export type Store = ReturnType<typeof useStoreImpl>
 
 const StoreContext = createContext<Store | null>(null)
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const store = useStoreImpl()
+export function StoreProvider({ children, initialSettings }: { children: ReactNode; initialSettings: Partial<Settings> }) {
+  const store = useStoreImpl(initialSettings)
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>
 }
 

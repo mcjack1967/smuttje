@@ -3,8 +3,8 @@
 import { readCachedToken, setTokenProvider, storeToken } from './auth'
 
 interface DesktopBridge {
-  getToken(options: { clientId: string; clientSecret: string; interactive: boolean }): Promise<{ token: string; expiresIn: number } | null>
-  signOut(): Promise<void>
+  getToken(options: { provider?: 'onedrive'; clientId: string; clientSecret: string; interactive: boolean }): Promise<{ token: string; expiresIn: number } | null>
+  signOut(provider?: 'onedrive'): Promise<void>
 }
 
 declare global {

@@ -6,11 +6,11 @@ import { RecipeList } from './pages/RecipeList'
 import { RecipeView } from './pages/RecipeView'
 import { SettingsPage } from './pages/SettingsPage'
 import { ShoppingPage } from './pages/ShoppingPage'
-import { StoreProvider, useStore } from './store'
+import { StoreProvider, useStore, type Settings } from './store'
 
 function AppRoutes() {
-  const { loaded } = useStore()
-  if (!loaded) return null
+  const { loaded, sync } = useStore()
+  if (!loaded) return sync.error ? <main className="page" role="alert">{sync.error}</main> : null
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -27,9 +27,9 @@ function AppRoutes() {
   )
 }
 
-export default function App() {
+export default function App({ initialSettings }: { initialSettings: Partial<Settings> }) {
   return (
-    <StoreProvider>
+    <StoreProvider initialSettings={initialSettings}>
       {/* HashRouter works for static hosting and inside the Capacitor WebView */}
       <HashRouter>
         <AppRoutes />

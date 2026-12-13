@@ -59,6 +59,17 @@ export class Drive {
     return res.json()
   }
 
+  async target(folderId: string) {
+    const [root, about] = await Promise.all([
+      this.get(encodeURIComponent(folderId)),
+      this.req(`${API}/about?fields=user(permissionId)`).then(r => r.json()),
+    ])
+    if (root.mimeType !== FOLDER_MIME || !root.id || !about.user?.permissionId) {
+      throw new Error('Could not identify Google Drive account and recipe folder')
+    }
+    return { root: root.id, account: String(about.user.permissionId) }
+  }
+
   /** Lists all files below a folder with their relative paths. Also returns folder ids by path. */
   async listRecursive(rootId: string): Promise<{ files: RemoteEntry[]; folders: Map<string, string> }> {
     const files: RemoteEntry[] = []

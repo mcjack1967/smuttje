@@ -32,11 +32,12 @@ export default defineConfig({
       },
       workbox: {
         navigateFallbackDenylist: [/^\/__/],
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,wasm,css,html,svg,png,woff2}'],
       },
     }),
   ],
   test: {
+    setupFiles: ['test/sqliteSetup.ts'],
     include: ['src/**/*.test.ts'],
   },
 })

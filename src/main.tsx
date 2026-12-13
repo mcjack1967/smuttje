@@ -10,14 +10,16 @@ import App from './App.tsx'
 import { Capacitor } from '@capacitor/core'
 import { installDesktopAuth, isDesktop } from './lib/desktopAuth'
 import { installNativeAuth } from './lib/nativeAuth'
+import { readDeviceSettings } from './lib/deviceSettings'
 
 if (isDesktop()) installDesktopAuth()
 else if (Capacitor.isNativePlatform()) installNativeAuth()
 
 if (!isDesktop()) void import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true }))
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const root = createRoot(document.getElementById('root')!)
+void readDeviceSettings().then((settings) => {
+  root.render(<StrictMode><App initialSettings={settings} /></StrictMode>)
+}).catch((error: unknown) => {
+  root.render(<main className="page" role="alert">{error instanceof Error ? error.message : String(error)}</main>)
+})
