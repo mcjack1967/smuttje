@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { isExternalUrl, resolvePath } from '../lib/paths'
-import { matchesTags } from '../lib/tags'
+import { isExternalUrl, resolvePath } from '../lib/domain/paths'
+import { matchesTags } from '../lib/domain/tags'
 import { useStore, type Recipe } from '../store'
 
 /** Object URL of a recipe image: `undefined` while loading, `null` if there is none or it can't be loaded. */

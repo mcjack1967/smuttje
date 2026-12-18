@@ -1,0 +1,79 @@
+/* Settings */
+.settings-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.settings-tab {
+  position: relative;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-tab:hover {
+  color: var(--text);
+}
+.settings-tab.active {
+  color: var(--text);
+  border-bottom-color: var(--blue);
+}
+.settings-tab .tab-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--magenta);
+  vertical-align: middle;
+}
+.panel {
+  padding: 4px 0 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.panel h2 {
+  margin: 8px 0 14px;
+  font-size: 1.8rem;
+}
+.settings .panel:nth-child(4n + 1) h2 {
+  color: var(--blue);
+}
+.settings .panel:nth-child(4n + 2) h2 {
+  color: var(--magenta);
+}
+.settings .panel:nth-child(4n + 3) h2 {
+  color: var(--purple);
+}
+.settings .panel:nth-child(4n + 4) h2 {
+  color: var(--olive);
+}
+.settings .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 0.8rem;
+}
+.settings .field small {
+  font-size: 0.72rem;
+}
+.broken-link {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.app-version {
+  margin-top: 32px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+

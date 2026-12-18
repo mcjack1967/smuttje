@@ -1,0 +1,56 @@
+/* Shopping */
+.add-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.shopping-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.shopping-list li {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.shopping-list label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 2px;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.shopping-list input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+  flex: none;
+}
+.shopping-list label span {
+  display: flex;
+  flex-direction: column;
+}
+.shopping-list small {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.shopping-list li.checked span {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.shopping-filter label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.shopping h3 {
+  margin-top: 28px;
+  font-size: 1.4rem;
+}
+

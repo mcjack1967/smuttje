@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { RecipePicker } from '../components/RecipeBits'
-import { basename, markdownPath } from '../lib/paths'
-import { parseRecipe } from '../lib/recipe'
-import { newRecipeMarkdown, stripPlaceholders } from '../lib/template'
+import { basename, markdownPath } from '../lib/domain/paths'
+import { parseRecipe } from '../lib/domain/recipe'
+import { newRecipeMarkdown, stripPlaceholders } from '../lib/domain/template'
 import { useStore, type Recipe } from '../store'
 import { recipeUrl } from '../routes'
 

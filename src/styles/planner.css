@@ -1,0 +1,188 @@
+/* Meal plan */
+.week-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 150px;
+}
+.week-title strong {
+  font-family: var(--serif);
+  font-weight: 300;
+  font-size: 1.4rem;
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0 28px;
+}
+.day {
+  --c: var(--blue);
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--border);
+}
+.day:nth-child(4n + 2) {
+  --c: var(--magenta);
+}
+.day:nth-child(4n + 3) {
+  --c: var(--purple);
+}
+.day:nth-child(4n + 4) {
+  --c: var(--olive);
+}
+.day.today {
+  border-top: 2px solid var(--c);
+}
+.day header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.day header strong {
+  font-weight: 300;
+  font-size: 1.45rem;
+  color: var(--c);
+}
+.day header small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  flex: 1;
+}
+.day ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.day li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.day li a {
+  flex: 1;
+  color: var(--text);
+}
+.day p {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.stepper button {
+  border: none;
+  background: transparent;
+  width: 26px;
+  cursor: pointer;
+}
+.stepper span {
+  min-width: 20px;
+  text-align: center;
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.modal {
+  width: 100%;
+  max-width: 600px;
+  max-height: 85vh;
+  overflow-y: auto;
+  background: var(--bg);
+  border-top: 1px solid var(--rule);
+  padding: 18px 20px calc(18px + env(safe-area-inset-bottom));
+}
+@media (min-width: 700px) {
+  .modal-backdrop {
+    align-items: center;
+  }
+  .modal {
+    border: 1px solid var(--rule);
+  }
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.modal-header h2 {
+  margin: 0 0 12px;
+  font-size: 1.8rem;
+}
+.add-row.basic-item-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 2fr) 90px 90px auto;
+  align-items: center;
+}
+.basic-item-choice {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) 100px 100px;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.basic-item-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.basic-item-choice input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+@media (max-width: 560px) {
+  .add-row.basic-item-row {
+    grid-template-columns: 1fr 80px 80px auto;
+  }
+  .basic-item-choice {
+    grid-template-columns: 1fr 70px 70px;
+  }
+}
+.ingredient-choices label {
+  display: block;
+}
+.ingredient-choices input[type='radio'] {
+  width: auto;
+}
+.pick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pick-list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 2px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  text-align: left;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.pick-list button:hover strong {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.pick-list strong {
+  font-weight: 400;
+}
+.pick-list small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+

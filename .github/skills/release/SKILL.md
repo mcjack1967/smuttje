@@ -19,11 +19,11 @@ Builds every app from the current commit, bumps the version and tags it. Run all
 
 - Current version: `"version"` in `package.json`. Releases use tags `vX.Y.Z` (see `git tag`).
 - Unless the user names a version, increment the patch version (0.0.3 → 0.0.4). Confirm the version with the user via `ask_user` if unsure.
-- Bump it everywhere:
+- Bump it everywhere with the single-source-of-truth script:
   ```bash
-  npm version X.Y.Z --no-git-tag-version
+  npm run version:bump -- X.Y.Z
   ```
-  In `android/app/build.gradle` set `versionName "X.Y.Z"` and `versionCode` to `X*10000 + Y*100 + Z` (must increase with every release, e.g. 0.0.4 → 4).
+  This updates `package.json`, `package-lock.json`, `android/app/build.gradle` (`versionName` & `versionCode = X*10000 + Y*100 + Z`), and `ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION` & `CURRENT_PROJECT_VERSION`).
 
 ## 3. Build
 

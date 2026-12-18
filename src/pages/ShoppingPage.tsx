@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react'
-import { formatItem, prettifyUnit } from '../lib/ingredients'
-import { fromISODate, itemInRange, uid } from '../lib/plan'
+import { formatItem, prettifyUnit, toBaseUnit } from '../lib/domain/ingredients'
+import { addBasicShoppingItems, addDays, fromISODate, itemInRange, startOfWeek, toISODate, uid } from '../lib/domain/plan'
 import { useStore } from '../store'
 
 export function ShoppingPage() {
   const { shopping, updateShopping, prunePastShopping, t, settings } = useStore()
   const [input, setInput] = useState('')
+  const [manualQuantity, setManualQuantity] = useState('')
+  const [manualUnit, setManualUnit] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const [basicOpen, setBasicOpen] = useState(false)
+  const [basicWeek, setBasicWeek] = useState(() =>
+    toISODate(startOfWeek(new Date(), settings.weekStartsOn)))
+  const [basicSelected, setBasicSelected] = useState<string[]>([])
+  const [basicQuantities, setBasicQuantities] = useState<Record<string, string>>({})
+  const [basicUnits, setBasicUnits] = useState<Record<string, string>>({})
   const decimal = settings.language === 'de' ? ',' : '.'
   const fmtDate = (s: string) =>
     fromISODate(s).toLocaleDateString(settings.language, { weekday: 'short', day: '2-digit', month: '2-digit' })
@@ -20,8 +28,40 @@ export function ShoppingPage() {
   const add = () => {
     const name = input.trim()
     if (!name) return
-    updateShopping((s) => ({ ...s, items: [...s.items, { id: uid(), name, checked: false, sources: [], manual: true }] }))
+    const parsedQuantity = manualQuantity === '' ? undefined : Number(manualQuantity)
+    if (parsedQuantity !== undefined && !Number.isFinite(parsedQuantity)) return
+    const base = toBaseUnit(parsedQuantity, manualUnit.trim() || undefined)
+    updateShopping((s) => ({
+      ...s,
+      items: [...s.items, { id: uid(), name, quantity: base.quantity, unit: base.unit, checked: false, sources: [], manual: true }],
+    }))
     setInput('')
+    setManualQuantity('')
+    setManualUnit('')
+  }
+
+  const openBasicItems = () => {
+    const configured = settings.basicShoppingItems.filter((item) => item.name.trim())
+    setBasicSelected(configured.map((item) => item.id))
+    setBasicQuantities(Object.fromEntries(configured.map((item) => [item.id, item.quantity?.toString() ?? ''])))
+    setBasicUnits(Object.fromEntries(configured.map((item) => [item.id, item.unit ?? ''])))
+    setBasicWeek(toISODate(startOfWeek(new Date(), settings.weekStartsOn)))
+    setBasicOpen(true)
+  }
+
+  const addBasicItems = () => {
+    const selections = settings.basicShoppingItems
+      .filter((item) => basicSelected.includes(item.id) && item.name.trim())
+      .map((item) => ({
+        id: item.id,
+        name: item.name.trim(),
+        quantity: basicQuantities[item.id] === '' ? undefined : Number(basicQuantities[item.id]),
+        unit: basicUnits[item.id]?.trim() || undefined,
+      }))
+      .filter((item) => item.quantity === undefined || Number.isFinite(item.quantity))
+    const weekEnd = toISODate(addDays(startOfWeek(fromISODate(basicWeek), settings.weekStartsOn), 6))
+    updateShopping((list) => addBasicShoppingItems(list, selections, weekEnd, 'Basic'))
+    setBasicOpen(false)
   }
 
   const filtered = !!(from || to)
@@ -51,17 +91,94 @@ export function ShoppingPage() {
   return (
     <div className="page shopping">
       <form
-        className="add-row"
+        className="add-row basic-item-row"
         onSubmit={(e) => {
           e.preventDefault()
           add()
         }}
       >
-        <input value={input} placeholder={t('addItem')} onChange={(e) => setInput(e.target.value)} />
+        <input
+          value={input}
+          placeholder={t('addItem')}
+          aria-label={t('basicItemName')}
+          onChange={(e) => setInput(e.target.value)}
+        />
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={manualQuantity}
+          placeholder={t('basicItemQuantity')}
+          aria-label={t('basicItemQuantity')}
+          onChange={(e) => setManualQuantity(e.target.value)}
+        />
+        <input
+          value={manualUnit}
+          placeholder={t('basicItemUnit')}
+          aria-label={t('basicItemUnit')}
+          onChange={(e) => setManualUnit(e.target.value)}
+        />
         <button className="btn primary" type="submit">
           {t('add')}
         </button>
       </form>
+      <div className="toolbar">
+        <button className="btn" onClick={openBasicItems}>{t('addBasicItems')}</button>
+      </div>
+
+      {basicOpen && (
+        <div className="modal-backdrop" onClick={() => setBasicOpen(false)}>
+          <form
+            className="modal basic-items-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('basicItemsTitle')}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => { if (event.key === 'Escape') setBasicOpen(false) }}
+            onSubmit={(event) => { event.preventDefault(); addBasicItems() }}
+          >
+            <div className="modal-header"><h2>{t('basicItemsTitle')}</h2></div>
+            <p className="muted">{t('basicItemsHint')}</p>
+            <label className="field">
+              {t('selectedWeek')}
+              <input type="date" value={basicWeek} onChange={(e) => setBasicWeek(e.target.value)} />
+            </label>
+            {settings.basicShoppingItems.filter((item) => item.name.trim()).map((item) => (
+              <div key={item.id} className="basic-item-choice">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={basicSelected.includes(item.id)}
+                    onChange={(event) => setBasicSelected((selected) =>
+                      event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))}
+                  />
+                  <span>{item.name}</span>
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={basicQuantities[item.id] ?? ''}
+                  aria-label={t('basicItemQuantity')}
+                  onChange={(event) => setBasicQuantities((values) => ({ ...values, [item.id]: event.target.value }))}
+                />
+                <input
+                  value={basicUnits[item.id] ?? ''}
+                  aria-label={t('basicItemUnit')}
+                  onChange={(event) => setBasicUnits((values) => ({ ...values, [item.id]: event.target.value }))}
+                />
+              </div>
+            ))}
+            {settings.basicShoppingItems.filter((item) => item.name.trim()).length === 0 && (
+              <p className="empty muted">{t('basicItemsEmpty')}</p>
+            )}
+            <div className="toolbar">
+              <button type="submit" className="btn primary" disabled={basicSelected.length === 0}>{t('add')}</button>
+              <button type="button" className="btn" onClick={() => setBasicOpen(false)}>{t('cancel')}</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <div className="toolbar shopping-filter">
         <label>

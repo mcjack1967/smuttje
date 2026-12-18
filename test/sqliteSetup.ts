@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 
 // Node lacks browser storage and Web Locks. Use the same SQLite engine with an
 // in-memory file for unit tests; the legacy records still use fake-indexeddb.
-vi.mock('../src/lib/sqlite', async () => {
+vi.mock('../src/lib/storage/sqlite', async () => {
   const { Factory } = await import('wa-sqlite')
   const { default: createModule } = await import('wa-sqlite/dist/wa-sqlite-async.mjs')
   return { openSQLite: async () => {

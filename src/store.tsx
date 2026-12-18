@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translate, type Language, type TKey } from './i18n'
-import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/auth'
-import { clearAll, db, type RecipeRecord } from './lib/db'
-import { loadImageUrl } from './lib/imageUrl'
-import { DEVICE_SETTINGS, saveDeviceSettings } from './lib/deviceSettings'
-import { AuthError } from './lib/drive'
-import { disconnectOneDrive, oneDriveToken } from './lib/oneDriveAuth'
-import { webDavFolder } from './lib/webDav'
+import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/sync/auth'
+import { clearAll, db, type RecipeRecord } from './lib/storage/db'
+import { loadImageUrl } from './lib/domain/imageUrl'
+import { DEVICE_SETTINGS, saveDeviceSettings } from './lib/storage/deviceSettings'
+import { AuthError } from './lib/sync/drive'
+import { webDavFolder } from './lib/sync/webDav'
 import {
   collectPlanRecipes,
   normalizeShopping,
@@ -17,13 +16,13 @@ import {
   type MealPlan,
   type MealPlanEntry,
   type ShoppingList,
-} from './lib/plan'
-import { dirname, relativePath } from './lib/paths'
-import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/recipe'
-import { downloadImage, syncWithDrive, TargetMismatch, type DocName, type Provider } from './lib/sync'
-import { isShareFormat, isWeekday, parseSyncedSettings, pickSyncedSettings, type PageSize, type RecipeSort, type ShareFormat, type Weekday } from './lib/settings'
-import type { TagCluster } from './lib/tags'
-import { templateMarkdown } from './lib/template'
+} from './lib/domain/plan'
+import { dirname, relativePath } from './lib/domain/paths'
+import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/domain/recipe'
+import { downloadImage, syncWithDrive, TargetMismatch, type DocName, type Provider } from './lib/sync/sync'
+import { isShareFormat, isWeekday, parseSyncedSettings, pickSyncedSettings, type BasicShoppingItem, type PageSize, type RecipeSort, type ShareFormat, type Weekday } from './lib/storage/settings'
+import type { TagCluster } from './lib/domain/tags'
+import { templateMarkdown } from './lib/domain/template'
 
 export interface Recipe {
   path: string
@@ -40,7 +39,6 @@ export interface Settings {
   provider: Provider
   webDavUrl: string
   webDavUser: string
-  microsoftClientId: string
   clientId: string
   folderId: string
   folderName: string
@@ -51,10 +49,11 @@ export interface Settings {
   shareFormat: ShareFormat
   recipeSort: RecipeSort
   tagClusters: TagCluster[]
+  basicShoppingItems: BasicShoppingItem[]
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export { PAGE_SIZES, RECIPE_SORTS, type PageSize, type RecipeSort } from './lib/settings'
+export { PAGE_SIZES, RECIPE_SORTS, type PageSize, type RecipeSort } from './lib/storage/settings'
 
 export type SyncStatus = 'local' | 'signedOut' | 'idle' | 'syncing' | 'error' | 'offline'
 
@@ -65,7 +64,7 @@ export interface SyncState {
   conflicts: string[]
 }
 
-const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn', 'shareFormat'] as const
+const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn', 'shareFormat', 'basicShoppingItems'] as const
 
 function loadSettings(stored: Partial<Settings>): Settings {
   const defaults: Settings = {
@@ -73,7 +72,6 @@ function loadSettings(stored: Partial<Settings>): Settings {
     provider: 'google',
     webDavUrl: '',
     webDavUser: '',
-    microsoftClientId: import.meta.env.VITE_MICROSOFT_CLIENT_ID ?? '',
     clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
     folderId: '',
     folderName: '',
@@ -83,10 +81,10 @@ function loadSettings(stored: Partial<Settings>): Settings {
     shareFormat: 'markdown',
     recipeSort: 'cooked',
     tagClusters: [],
+    basicShoppingItems: [],
   }
   return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
-    provider: stored.provider === 'onedrive' || stored.provider === 'webdav' ? stored.provider : 'google',
-    microsoftClientId: stored.microsoftClientId || defaults.microsoftClientId,
+    provider: stored.provider === 'webdav' ? 'webdav' : 'google',
     shareFormat: isShareFormat(stored.shareFormat) ? stored.shareFormat : defaults.shareFormat,
     weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
 }
@@ -125,8 +123,9 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const [sync, setSync] = useState<SyncState>({ status: 'local', conflicts: [] })
   const syncing = useRef(false)
   const davPassword = useRef('')
-  const tokenFor = useCallback((s: Settings, interactive: boolean) => s.provider === 'webdav' ? davPassword.current
-    : s.provider === 'onedrive' ? oneDriveToken(s.microsoftClientId, interactive) : getToken(s, interactive), [])
+  const tokenFor = useCallback((s: Settings, interactive: boolean) => s.provider === 'webdav'
+    ? davPassword.current
+    : getToken(s, interactive), [])
   const syncAgain = useRef(false)
   const syncTimer = useRef<number | undefined>(undefined)
   const [imageUrls, setImageUrls] = useState(() => new Map<string, Promise<string | null>>())
@@ -192,7 +191,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const runSync = useCallback(
     async (interactive: boolean) => {
       const s = settingsRef.current
-      if (s.provider === 'webdav' ? !s.webDavUrl || !s.webDavUser : s.provider === 'onedrive' ? !s.microsoftClientId : !s.clientId || !s.folderId) {
+      if (s.provider === 'webdav' ? !s.webDavUrl || !s.webDavUser : !s.clientId || !s.folderId) {
         setSync((p) => ({ ...p, status: 'local' }))
         return
       }
@@ -218,8 +217,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
         setSync({ status: 'idle', lastSync: Date.now(), conflicts: result.conflicts })
       } catch (e) {
         if (e instanceof AuthError) {
-          if (s.provider === 'onedrive') await disconnectOneDrive(s.microsoftClientId).catch(() => {})
-          else if (s.provider === 'webdav') davPassword.current = ''
+          if (s.provider === 'webdav') davPassword.current = ''
           else clearToken()
           setSync((p) => s.provider === 'webdav' ? { ...p, status: 'error', error: e.message } : { ...p, status: 'signedOut' })
         } else {
@@ -270,7 +268,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
-      const connectionChange = ['folderId', 'clientId', 'clientSecret', 'provider', 'microsoftClientId', 'webDavUrl', 'webDavUser'].some(k => k in patch)
+      const connectionChange = ['folderId', 'clientId', 'clientSecret', 'provider', 'webDavUrl', 'webDavUser'].some(k => k in patch)
       if (connectionChange && syncing.current) return
       if (patch.provider) davPassword.current = ''
       const next = { ...settingsRef.current, ...patch }
@@ -305,8 +303,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const disconnect = useCallback(async () => {
     if (syncing.current) return
     const s = settingsRef.current
-    if (s.provider === 'onedrive') await disconnectOneDrive(s.microsoftClientId)
-    else if (s.provider === 'webdav') davPassword.current = ''
+    if (s.provider === 'webdav') davPassword.current = ''
     else revoke()
     setSync((p) => ({ ...p, status: 'signedOut' }))
   }, [])

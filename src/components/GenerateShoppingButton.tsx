@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { buildShoppingList, shoppingChoices, toISODate } from '../lib/plan'
+import { buildShoppingList, shoppingChoices, toISODate } from '../lib/domain/plan'
 import { useStore } from '../store'
 
 export function GenerateShoppingButton({ from = '', to = '9999-12-31', onAdded, className, label }: {

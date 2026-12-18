@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore, type Recipe } from '../store'
 import { useRecipeFilter } from './hooks'
 import { RecipeImage } from './Markdown'
-import { dirname } from '../lib/paths'
-import { getMeta, imageRefs, isDraft } from '../lib/recipe'
-import { tagRows } from '../lib/tags'
+import { dirname } from '../lib/domain/paths'
+import { getMeta, imageRefs, isDraft } from '../lib/domain/recipe'
+import { tagRows } from '../lib/domain/tags'
 
 export function FilterBar({ filter }: { filter: ReturnType<typeof useRecipeFilter> }) {
   const { allTags, settings, t } = useStore()
