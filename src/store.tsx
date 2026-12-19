@@ -20,7 +20,7 @@ import {
 import { dirname, relativePath } from './lib/domain/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/domain/recipe'
 import { downloadImage, syncWithDrive, TargetMismatch, type DocName, type Provider } from './lib/sync/sync'
-import { isShareFormat, isWeekday, parseSyncedSettings, pickSyncedSettings, type BasicShoppingItem, type PageSize, type RecipeSort, type ShareFormat, type Weekday } from './lib/storage/settings'
+import { isEditorMode, isShareFormat, isWeekday, parseSyncedSettings, pickSyncedSettings, type BasicShoppingItem, type EditorMode, type PageSize, type RecipeSort, type ShareFormat, type Weekday } from './lib/storage/settings'
 import type { TagCluster } from './lib/domain/tags'
 import { templateMarkdown } from './lib/domain/template'
 
@@ -47,6 +47,7 @@ export interface Settings {
   pageSize: PageSize
   weekStartsOn: Weekday
   shareFormat: ShareFormat
+  editorMode: EditorMode
   recipeSort: RecipeSort
   tagClusters: TagCluster[]
   basicShoppingItems: BasicShoppingItem[]
@@ -64,7 +65,7 @@ export interface SyncState {
   conflicts: string[]
 }
 
-const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn', 'shareFormat', 'basicShoppingItems'] as const
+const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn', 'shareFormat', 'editorMode', 'basicShoppingItems'] as const
 
 function loadSettings(stored: Partial<Settings>): Settings {
   const defaults: Settings = {
@@ -79,6 +80,7 @@ function loadSettings(stored: Partial<Settings>): Settings {
     pageSize: 20,
     weekStartsOn: 1,
     shareFormat: 'markdown',
+    editorMode: 'markdown',
     recipeSort: 'cooked',
     tagClusters: [],
     basicShoppingItems: [],
@@ -86,6 +88,7 @@ function loadSettings(stored: Partial<Settings>): Settings {
   return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
     provider: stored.provider === 'webdav' ? 'webdav' : 'google',
     shareFormat: isShareFormat(stored.shareFormat) ? stored.shareFormat : defaults.shareFormat,
+    editorMode: isEditorMode(stored.editorMode) ? stored.editorMode : defaults.editorMode,
     weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
 }
 

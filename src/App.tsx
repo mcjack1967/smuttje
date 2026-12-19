@@ -8,6 +8,8 @@ const RecipeView = lazy(() => import('./pages/RecipeView').then((m) => ({ defaul
 const RecipeEdit = lazy(() => import('./pages/RecipeEdit').then((m) => ({ default: m.RecipeEdit })))
 const MealPlanPage = lazy(() => import('./pages/MealPlanPage').then((m) => ({ default: m.MealPlanPage })))
 const ShoppingPage = lazy(() => import('./pages/ShoppingPage').then((m) => ({ default: m.ShoppingPage })))
+const BasicItemsPage = lazy(() => import('./pages/BasicItemsPage').then((m) => ({ default: m.BasicItemsPage })))
+const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 function AppRoutes() {
@@ -23,6 +25,8 @@ function AppRoutes() {
           <Route path="new" element={<RecipeEdit />} />
           <Route path="plan" element={<MealPlanPage />} />
           <Route path="shopping" element={<ShoppingPage />} />
+          <Route path="shopping/basic" element={<BasicItemsPage />} />
+          <Route path="stats" element={<StatsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<RecipeList />} />
         </Route>

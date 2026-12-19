@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { formatItem, prettifyUnit, toBaseUnit } from '../lib/domain/ingredients'
 import { addBasicShoppingItems, addDays, fromISODate, itemInRange, startOfWeek, toISODate, uid } from '../lib/domain/plan'
 import { useStore } from '../store'
@@ -124,6 +125,7 @@ export function ShoppingPage() {
       </form>
       <div className="toolbar">
         <button className="btn" onClick={openBasicItems}>{t('addBasicItems')}</button>
+        <Link to="/shopping/basic" className="btn ghost">{t('editBasicItems')}</Link>
       </div>
 
       {basicOpen && (

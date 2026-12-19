@@ -1,5 +1,6 @@
 {
   "name": "recipes",
+  "description": "Markdown-Rezepte, Wochenplan und Einkaufsliste",
   "private": true,
   "version": "0.0.7",
   "type": "module",
@@ -17,8 +18,10 @@
     "cap:open:ios": "cap open ios",
     "version:bump": "node scripts/bump-version.mjs",
     "desktop": "npm run build && electron .",
-    "desktop:build": "npm run build && electron-builder --mac",
-    "desktop:build:win": "npm run build && electron-builder --win --x64"
+    "desktop:build": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --dir",
+    "desktop:dist:mac": "npm run build && electron-builder --mac",
+    "desktop:dist:win": "npm run build && electron-builder --win --x64",
+    "desktop:build:win": "npm run build && electron-builder --win zip --x64"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
@@ -68,17 +71,32 @@
       "!node_modules/**"
     ],
     "mac": {
-      "target": "dir",
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "icon": "public/icon-512.png",
       "category": "public.app-category.lifestyle",
-      "identity": null
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "electron/entitlements.mac.plist",
+      "entitlementsInherit": "electron/entitlements.mac.plist",
+      "artifactName": "${productName}-macOS-${arch}-${version}.${ext}"
+    },
+    "dmg": {
+      "sign": false
     },
     "win": {
       "target": [
+        "nsis",
         "zip"
       ],
       "icon": "public/icon-512.png",
       "artifactName": "${productName}-Windows-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     }
   }
 }

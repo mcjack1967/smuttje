@@ -113,9 +113,15 @@ The server must support Basic authentication, recursive discovery using depth-on
 
 **Switching libraries:** a local library is bound to one provider, account and folder, not mirrored to multiple clouds. Changing the dropdown does not transfer or delete files. To move a library, finish syncing on the original provider first, back up the entire recipe folder (including images and `.recipe-app`), then copy its contents into the new provider folder. Connect from a fresh app profile to verify the copy. Do not clear the original profile while it has unsynced changes.
 
-## Hosting
+## Hosting (PWA)
 
-The PWA needs HTTPS (except on localhost). Any static host works (GitHub Pages, Netlify, Cloudflare Pages): deploy the `dist/` folder. On Android or iOS, open the site and choose "Add to Home screen" to install it.
+The PWA needs HTTPS (except on localhost). Because it uses `HashRouter` and relative asset paths (`base: './'`), `dist/` works on both root domains and subpaths (such as `https://<user>.github.io/<repo>/`).
+
+- **GitHub Pages (included workflow):** Push the repository to GitHub, then in **Settings → Pages** set **Source** to **GitHub Actions**. `.github/workflows/deploy-pwa.yml` tests, builds, and deploys `dist/` on every push to `main` (or via manual trigger). Optionally set the repository variable `VITE_GOOGLE_CLIENT_ID` under **Settings → Secrets and variables → Actions → Variables** to prefill Google Drive sign-in.
+- **Cloudflare Pages / Netlify / Vercel:** Connect the repo with build command `npm run build` and output directory `dist`.
+- **Google Drive on the hosted URL:** Add the hosted origin (e.g. `https://<user>.github.io`, without a trailing path) under **Authorized JavaScript origins** in your Google Cloud OAuth Web client.
+
+On Android or iOS, open the hosted URL and choose **Add to Home Screen** / **Install app**.
 
 ## Android app (Capacitor)
 
@@ -163,11 +169,14 @@ The same web app runs as a native desktop app (`electron/`). Google sign-in uses
 
 1. In Google Cloud Console → *Credentials*, create an OAuth client of type **Desktop app**. Enter its client ID and client secret in the app's settings (the same client works on macOS and Windows).
 2. Run it during development: `npm run desktop`
-3. Build:
-   - macOS: `npm run desktop:build` → `release/mac-arm64/Rezepte.app` (copy it to `/Applications`)
-   - Windows: `npm run desktop:build:win` → `release/Rezepte-Windows-<version>.zip`. Unzip it on the Windows PC and start `Rezepte.exe`. The app isn't code-signed, so Windows SmartScreen asks once: *More info → Run anyway*.
-
-Building a Windows installer (`nsis` target) on Apple Silicon additionally needs Rosetta (`softwareupdate --install-rosetta`); the ZIP doesn't.
+3. Build locally:
+   - macOS quick unpacked build: `npm run desktop:build` → `release/mac-arm64/Rezepte.app`
+   - macOS installers (`.dmg` + `.zip`): `npm run desktop:dist:mac` (set `CSC_IDENTITY_AUTO_DISCOVERY=false` if building unsigned locally)
+   - Windows portable ZIP (works on Apple Silicon without Rosetta): `npm run desktop:build:win` → `release/Rezepte-Windows-<version>.zip`
+   - Windows NSIS `.exe` installer + ZIP: `npm run desktop:dist:win` (natively on Windows, or on Apple Silicon with Rosetta)
+4. **GitHub Releases (`.github/workflows/release-desktop.yml`):** Push a version tag (e.g. `git tag v0.0.8 && git push origin v0.0.8`) or trigger the workflow manually. It builds macOS (`.dmg`/`.zip` for arm64 + x64) and Windows (`.exe`/`.zip` for x64) and attaches them to a draft GitHub Release.
+   - **macOS signing & notarization (optional secrets):** `MAC_CSC_LINK` (base64 `.p12` Developer ID Application cert), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
+   - **Windows signing (optional secrets):** `WIN_CSC_LINK` (base64 `.pfx`/`.p12`), `WIN_CSC_KEY_PASSWORD`. Without signing secrets, unsigned installers are built automatically.
 
 ## Project structure
 

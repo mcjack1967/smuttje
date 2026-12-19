@@ -15,6 +15,10 @@ export const SHARE_FORMATS = ['markdown', 'html', 'pdf'] as const
 export type ShareFormat = (typeof SHARE_FORMATS)[number]
 export const isShareFormat = (value: unknown): value is ShareFormat => SHARE_FORMATS.some(format => value === format)
 
+export const EDITOR_MODES = ['markdown', 'form'] as const
+export type EditorMode = (typeof EDITOR_MODES)[number]
+export const isEditorMode = (value: unknown): value is EditorMode => EDITOR_MODES.some((mode) => value === mode)
+
 export interface BasicShoppingItem {
   id: string
   name: string
@@ -29,12 +33,13 @@ export interface SyncedSettings {
   recipeSort: RecipeSort
   weekStartsOn: Weekday
   shareFormat: ShareFormat
+  editorMode: EditorMode
   tagClusters: TagCluster[]
   basicShoppingItems: BasicShoppingItem[]
 }
 
 export function pickSyncedSettings(s: SyncedSettings): SyncedSettings {
-  return { language: s.language, pageSize: s.pageSize, recipeSort: s.recipeSort, tagClusters: s.tagClusters, weekStartsOn: s.weekStartsOn, shareFormat: s.shareFormat, basicShoppingItems: s.basicShoppingItems }
+  return { language: s.language, pageSize: s.pageSize, recipeSort: s.recipeSort, tagClusters: s.tagClusters, weekStartsOn: s.weekStartsOn, shareFormat: s.shareFormat, editorMode: s.editorMode, basicShoppingItems: s.basicShoppingItems }
 }
 
 /** The valid synced settings from a downloaded document (invalid or missing fields are left out). */
@@ -44,6 +49,7 @@ export function parseSyncedSettings(data: unknown): Partial<SyncedSettings> {
   if (d.language === 'de' || d.language === 'en') out.language = d.language
   if (isWeekday(d.weekStartsOn)) out.weekStartsOn = d.weekStartsOn
   if (isShareFormat(d.shareFormat)) out.shareFormat = d.shareFormat
+  if (isEditorMode(d.editorMode)) out.editorMode = d.editorMode
   if (PAGE_SIZES.includes(d.pageSize as PageSize)) out.pageSize = d.pageSize as PageSize
   if (RECIPE_SORTS.includes(d.recipeSort as RecipeSort)) out.recipeSort = d.recipeSort as RecipeSort
   if (Array.isArray(d.tagClusters)) {

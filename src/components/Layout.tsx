@@ -66,6 +66,9 @@ function BurgerMenu() {
         <>
           <div className="menu-backdrop" onClick={() => setOpen(false)} />
           <nav className="menu">
+            <NavLink to="/stats" onClick={() => setOpen(false)}>
+              {t('navStats')}
+            </NavLink>
             <NavLink to="/settings" onClick={() => setOpen(false)}>
               {t('navSettings')}
             </NavLink>

@@ -1,40 +1,63 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { RecipePicker } from '../components/RecipeBits'
-import { basename, markdownPath } from '../lib/domain/paths'
-import { parseRecipe } from '../lib/domain/recipe'
+import { RecipeFormEditor, type FormLinkTarget } from '../components/RecipeFormEditor'
+import { basename, dirname, markdownPath } from '../lib/domain/paths'
+import { parseRecipe, serializeRecipe, type RecipeDoc } from '../lib/domain/recipe'
+import { docToFormData, formDataToDoc, newFormBaseDoc, type RecipeFormData } from '../lib/domain/recipeForm'
 import { newRecipeMarkdown, stripPlaceholders } from '../lib/domain/template'
+import type { EditorMode } from '../lib/storage/settings'
 import { useStore, type Recipe } from '../store'
 import { recipeUrl } from '../routes'
 
 export function RecipeEdit() {
   const { path } = useParams()
-  const { recipes, recipeMap, t, saveRecipe, addImage, deleteRecipe, recipeTemplate } = useStore()
+  const { recipes, recipeMap, settings, t, saveRecipe, addImage, deleteRecipe, recipeTemplate } = useStore()
   const navigate = useNavigate()
   const existing = path ? recipeMap.get(path) : undefined
-  const [fresh] = useState(() =>
-    newRecipeMarkdown(recipeTemplate, { ingredients: t('ingredients'), steps: t('steps'), notes: t('notes') }),
-  )
+  const headings = { ingredients: t('ingredients'), steps: t('steps'), notes: t('notes') }
+  const [fresh] = useState(() => newRecipeMarkdown(recipeTemplate, headings))
+  const [mode, setMode] = useState<EditorMode>(settings.editorMode)
   const [raw, setRaw] = useState(() => existing?.content ?? fresh.text)
+  const [formBase, setFormBase] = useState<RecipeDoc>(() => existing?.doc ?? newFormBaseDoc())
+  const [form, setForm] = useState<RecipeFormData>(() => docToFormData(existing?.doc ?? newFormBaseDoc()))
+  const [activeField, setActiveField] = useState<FormLinkTarget>({ kind: 'notes' })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [linkPicker, setLinkPicker] = useState(false)
   const editor = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const isNew = !existing
+  const baseDir = existing ? dirname(existing.path) : ''
 
   useEffect(() => {
-    // Place the cursor at the title of the new-recipe template.
-    if (isNew) {
+    // Place the cursor at the title of the new-recipe template in markdown mode.
+    if (isNew && mode === 'markdown') {
       editor.current?.focus()
       editor.current?.setSelectionRange(fresh.cursor, fresh.cursor)
     }
-  }, [isNew, fresh])
+  }, [isNew, fresh, mode])
 
   // Without an H1 the title comes from the file name, which new recipes don't have yet.
   // Placeholder lines the user didn't fill in (e.g. "- INGREDIENT") are dropped from new recipes.
-  const currentDoc = () =>
+  const docFromMarkdown = () =>
     existing ? parseRecipe(raw, existing.path) : parseRecipe(stripPlaceholders(raw, recipeTemplate), '.md')
+
+  const currentDoc = () => (mode === 'form' ? formDataToDoc(form, formBase, headings) : docFromMarkdown())
+
+  const switchMode = (next: EditorMode) => {
+    if (next === mode) return
+    if (next === 'form') {
+      const doc = docFromMarkdown()
+      const base = existing ? doc : { ...newFormBaseDoc(), ...doc }
+      setFormBase(base)
+      setForm(docToFormData(base))
+    } else {
+      const doc = formDataToDoc(form, formBase, headings)
+      setRaw(serializeRecipe(doc))
+    }
+    setMode(next)
+  }
 
   const insertAtCursor = (text: string) => {
     const el = editor.current
@@ -47,6 +70,29 @@ export function RecipeEdit() {
   }
 
   const insertInline = (text: string) => {
+    if (mode === 'form') {
+      const append = (prev: string) => prev + (prev && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '') + text
+      setForm((current) => {
+        if (activeField.kind === 'ingredient') {
+          return {
+            ...current,
+            ingredients: current.ingredients.map((row) =>
+              row.id === activeField.id ? { ...row, name: append(row.name) } : row,
+            ),
+          }
+        }
+        if (activeField.kind === 'step') {
+          return {
+            ...current,
+            steps: current.steps.map((row) =>
+              row.id === activeField.id ? { ...row, text: append(row.text) } : row,
+            ),
+          }
+        }
+        return { ...current, [activeField.kind]: append(current[activeField.kind]) }
+      })
+      return
+    }
     const el = editor.current
     const start = el?.selectionStart ?? raw.length
     const end = el?.selectionEnd ?? raw.length
@@ -69,7 +115,11 @@ export function RecipeEdit() {
     if (!files) return
     for (const file of Array.from(files)) {
       const rel = await addImage(file, existing?.path ?? null, currentDoc().title)
-      insertAtCursor(`![](${markdownPath(rel)})`)
+      if (mode === 'form') {
+        setForm((current) => ({ ...current, image: rel }))
+      } else {
+        insertAtCursor(`![](${markdownPath(rel)})`)
+      }
     }
     if (fileInput.current) fileInput.current.value = ''
   }
@@ -104,12 +154,21 @@ export function RecipeEdit() {
           {t('cancel')}
         </button>
         <div className="spacer" />
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => switchMode(mode === 'form' ? 'markdown' : 'form')}
+        >
+          {mode === 'form' ? t('editorMarkdown') : t('editorForm')}
+        </button>
         <button type="button" className="btn" onClick={() => setLinkPicker(true)}>
           {t('insertLink')}
         </button>
-        <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
-          {t('insertImage')}
-        </button>
+        {mode === 'markdown' && (
+          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
+            {t('insertImage')}
+          </button>
+        )}
         {existing && (
           <button type="button" className="btn danger" onClick={onDelete}>
             {t('delete')}
@@ -119,16 +178,27 @@ export function RecipeEdit() {
           {t('save')}
         </button>
       </div>
-      <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => void onImage(e.target.files)} />
+      <input ref={fileInput} type="file" accept="image/*" multiple={mode === 'markdown'} hidden onChange={(e) => void onImage(e.target.files)} />
       {error && <p className="error">{error}</p>}
-      <textarea
-        ref={editor}
-        className="raw-editor"
-        value={raw}
-        onChange={(e) => setRaw(e.target.value)}
-        rows={28}
-        spellCheck={false}
-      />
+      {mode === 'form' ? (
+        <RecipeFormEditor
+          value={form}
+          baseDir={baseDir}
+          isNew={isNew}
+          onChange={setForm}
+          onPickImage={() => fileInput.current?.click()}
+          onFocusField={setActiveField}
+        />
+      ) : (
+        <textarea
+          ref={editor}
+          className="raw-editor"
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+          rows={28}
+          spellCheck={false}
+        />
+      )}
       {linkPicker && <RecipePicker onPick={insertLink} onClose={() => setLinkPicker(false)} />}
     </form>
   )

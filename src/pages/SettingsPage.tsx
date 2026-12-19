@@ -4,58 +4,8 @@ import { LocalDataPanel } from '../components/settings/LocalDataPanel'
 import type { Language } from '../i18n'
 import { uid } from '../lib/domain/plan'
 import type { TagCluster } from '../lib/domain/tags'
-import { isShareFormat, isWeekday, WEEKDAYS } from '../lib/storage/settings'
-import type { BasicShoppingItem } from '../lib/storage/settings'
+import { isEditorMode, isShareFormat, isWeekday, WEEKDAYS } from '../lib/storage/settings'
 import { PAGE_SIZES, useStore, type PageSize, type RecipeSort } from '../store'
-
-function BasicShoppingItems() {
-  const { t, settings, updateSettings } = useStore()
-  const items = settings.basicShoppingItems
-  const save = (next: BasicShoppingItem[]) => updateSettings({ basicShoppingItems: next })
-  const update = (id: string, patch: Partial<BasicShoppingItem>) =>
-    save(items.map((item) => (item.id === id ? { ...item, ...patch } : item)))
-
-  return (
-    <section className="panel">
-      <h2>{t('basicShoppingItems')}</h2>
-      <p className="muted">{t('basicShoppingItemsHint')}</p>
-      {items.map((item) => (
-        <div key={item.id} className="add-row basic-item-row">
-          <input
-            value={item.name}
-            placeholder={t('basicItemName')}
-            aria-label={t('basicItemName')}
-            onChange={(e) => update(item.id, { name: e.target.value })}
-          />
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={item.quantity ?? ''}
-            placeholder={t('basicItemQuantity')}
-            aria-label={t('basicItemQuantity')}
-            onChange={(e) => update(item.id, { quantity: e.target.value === '' ? undefined : Number(e.target.value) })}
-          />
-          <input
-            value={item.unit ?? ''}
-            placeholder={t('basicItemUnit')}
-            aria-label={t('basicItemUnit')}
-            onChange={(e) => update(item.id, { unit: e.target.value })}
-          />
-          <button className="btn danger" onClick={() => save(items.filter((other) => other.id !== item.id))}>
-            {t('delete')}
-          </button>
-        </div>
-      ))}
-      <button
-        className="btn"
-        onClick={() => save([...items, { id: uid(), name: '', quantity: 1 }])}
-      >
-        + {t('addBasicItem')}
-      </button>
-    </section>
-  )
-}
 
 function TagClusters() {
   const { t, settings, updateSettings, allTags } = useStore()
@@ -145,6 +95,15 @@ export function SettingsPage() {
               </select>
             </label>
             <label className="field">
+              {t('editorMode')}
+              <select value={settings.editorMode} onChange={(e) => {
+                if (isEditorMode(e.target.value)) updateSettings({ editorMode: e.target.value })
+              }}>
+                <option value="markdown">{t('editorMarkdown')}</option>
+                <option value="form">{t('editorForm')}</option>
+              </select>
+            </label>
+            <label className="field">
               {t('shareFormat')}
               <select value={settings.shareFormat} onChange={e => {
                 if (isShareFormat(e.target.value)) updateSettings({ shareFormat: e.target.value })
@@ -184,7 +143,6 @@ export function SettingsPage() {
             </label>
           </section>
 
-          <BasicShoppingItems />
           <TagClusters />
         </>
       )}
