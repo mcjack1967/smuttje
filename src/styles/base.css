@@ -148,10 +148,18 @@ label,
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
   font-family: var(--serif);
   font-size: 1.35rem;
   text-decoration: none;
   color: var(--text);
+}
+
+.brand-logo {
+  display: block;
+  height: 32px;
+  width: auto;
 }
 
 .burger {

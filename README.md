@@ -1,4 +1,4 @@
-# Rezepte – Markdown recipe app
+# Smuttje – Markdown recipe app
 
 A web app (installable PWA, Electron desktop, Android and iOS via Capacitor) for viewing and editing Markdown recipes, with tags, a weekly meal plan, a shopping list and optional Google Drive or WebDAV sync.
 
@@ -170,9 +170,9 @@ The same web app runs as a native desktop app (`electron/`). Google sign-in uses
 1. In Google Cloud Console → *Credentials*, create an OAuth client of type **Desktop app**. Enter its client ID and client secret in the app's settings (the same client works on macOS and Windows).
 2. Run it during development: `npm run desktop`
 3. Build locally:
-   - macOS quick unpacked build: `npm run desktop:build` → `release/mac-arm64/Rezepte.app`
+   - macOS quick unpacked build: `npm run desktop:build` → `release/mac-arm64/Smuttje.app`
    - macOS installers (`.dmg` + `.zip`): `npm run desktop:dist:mac` (set `CSC_IDENTITY_AUTO_DISCOVERY=false` if building unsigned locally)
-   - Windows portable ZIP (works on Apple Silicon without Rosetta): `npm run desktop:build:win` → `release/Rezepte-Windows-<version>.zip`
+   - Windows portable ZIP (works on Apple Silicon without Rosetta): `npm run desktop:build:win` → `release/Smuttje-Windows-<version>.zip`
    - Windows NSIS `.exe` installer + ZIP: `npm run desktop:dist:win` (natively on Windows, or on Apple Silicon with Rosetta)
 4. **GitHub Releases (`.github/workflows/release-desktop.yml`):** Push a version tag (e.g. `git tag v0.0.8 && git push origin v0.0.8`) or trigger the workflow manually. It builds macOS (`.dmg`/`.zip` for arm64 + x64) and Windows (`.exe`/`.zip` for x64) and attaches them to a draft GitHub Release.
    - **macOS signing & notarization (optional secrets):** `MAC_CSC_LINK` (base64 `.p12` Developer ID Application cert), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.

@@ -1,6 +1,6 @@
 {
   "appId": "de.recipes.app",
-  "appName": "Rezepte",
+  "appName": "Smuttje",
   "webDir": "dist",
   "plugins": {
     "SocialLogin": {

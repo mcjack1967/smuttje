@@ -15,11 +15,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // registered in main.tsx, except in the desktop app (app:// can't use service workers)
       injectRegister: false,
-      includeAssets: ['favicon.svg'],
+      includeAssets: ['favicon.png', 'logo.png', 'logo-dark.png'],
       manifest: {
         id: './',
-        name: 'Rezepte',
-        short_name: 'Rezepte',
+        name: 'Smuttje',
+        short_name: 'Smuttje',
         description: 'Markdown-Rezepte, Wochenplan und Einkaufsliste',
         theme_color: '#ffffff',
         background_color: '#ffffff',

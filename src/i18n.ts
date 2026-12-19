@@ -1,5 +1,5 @@
 const de = {
-  appName: 'Rezepte',
+  appName: 'Smuttje',
   navRecipes: 'Rezepte',
   navPlan: 'Wochenplan',
   navShopping: 'Einkauf',
@@ -176,7 +176,7 @@ const de = {
 export type TKey = keyof typeof de
 
 const en: Record<TKey, string> = {
-  appName: 'Recipes',
+  appName: 'Smuttje',
   navRecipes: 'Recipes',
   navPlan: 'Meal plan',
   navShopping: 'Shopping',

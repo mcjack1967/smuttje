@@ -73,7 +73,7 @@ async function tokenRequest(params) {
 }
 
 const resultPage = (ok) =>
-  `<!doctype html><meta charset="utf-8"><title>Rezepte</title>
+  `<!doctype html><meta charset="utf-8"><title>Smuttje</title>
   <body style="font-family:-apple-system,sans-serif;text-align:center;padding-top:20vh">
   <h2>${ok ? '✓ Angemeldet / Signed in' : 'Anmeldung fehlgeschlagen / Sign-in failed'}</h2>
   <p>${ok ? 'Du kannst dieses Fenster schließen. / You can close this window.' : ''}</p></body>`
@@ -207,7 +207,7 @@ function createWindow() {
     height: 860,
     minWidth: 360,
     minHeight: 500,
-    title: 'Rezepte',
+    title: 'Smuttje',
     backgroundColor: '#ffffff',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
   })

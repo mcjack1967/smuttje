@@ -85,8 +85,11 @@ export function Layout() {
   return (
     <div className="app">
       <header className="topbar">
-        <NavLink to="/" className="brand">
-          {t('appName')}
+        <NavLink to="/" className="brand" aria-label={t('appName')}>
+          <picture>
+            <source srcSet="./logo-dark.png" media="(prefers-color-scheme: dark)" />
+            <img src="./logo.png" alt={t('appName')} className="brand-logo" />
+          </picture>
         </NavLink>
         <div className="spacer" />
         <SyncBadge />
