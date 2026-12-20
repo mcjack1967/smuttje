@@ -1,6 +1,6 @@
 # Smuttje – Markdown recipe app
 
-A web app (installable PWA, Electron desktop, Android and iOS via Capacitor) for viewing and editing Markdown recipes, with tags, a weekly meal plan, a shopping list and optional Google Drive or WebDAV sync.
+A web app (installable PWA, Electron desktop, Android and iOS via Capacitor) for viewing and editing Markdown recipes, with tags, a weekly meal plan, a shopping list and optional Google Drive or local NAS (SFTP / network path) sync.
 
 ## Features
 
@@ -11,7 +11,7 @@ A web app (installable PWA, Electron desktop, Android and iOS via Capacitor) for
 - **Recipe links**: `[[Pizzateig]]` or `[[Pizzateig|the dough]]` (by file name or title) and relative links like `[Teig](../Basis/Pizzateig.md)` open the other recipe; links to missing recipes are greyed out. The editor's *Link recipe* button inserts one
 - **Weekly meal plan**: add recipes to days and set servings per entry. Each recipe shows how often it was planned (🍳), and the overview can be sorted by that count (default) or by name (in the settings). Recipes linked in the ingredients (e.g. `- 1 [[Pizzateig]]`) are planned on the same day too; for lines containing "optional" the app asks first
 - **Shopping list** built from the meal plan (a week or the whole plan): ingredients are scaled by servings, summed across recipes (g/kg and ml/l are converted), and you can tick items off or add your own. Text in brackets `(...)` and lines linking to other recipes are ignored. Each item shows the recipes and dates it is needed for, and the list can be filtered by date. Adding keeps existing items, meals already on the list aren't added twice, only meals from today on are added, items only needed for past meals are removed automatically, and removing a meal from the plan removes its ingredients
-- **Google Drive or WebDAV sync** of recipes, images, meal plan, shopping list and shared settings across devices
+- **Google Drive or NAS sync (SFTP & network path)** of recipes, images, meal plan, shopping list and shared settings across devices
 - **Offline first**: the local library uses open-source SQLite (`wa-sqlite`) in the PWA, Electron and Android. The SQLite database includes recipes, image bytes, plan, shopping list, app documents and their sync state. SQLite pages are persisted by the browser's IndexedDB-backed virtual filesystem; no database server or RxDB license is required.
 - UI in **German / English**
 
@@ -105,11 +105,14 @@ Rezepte/                  ← the folder you selected
 - The meal plan, shopping list and settings are merged when changed on several devices. Conflicting edits to the same shopping item stop sync with an error instead of overwriting either version; resolve the conflict before retrying. Settings are merged per setting.
 - Settings are shared across devices, except the Google client ID/secret and the Drive folder: they're needed to reach Drive in the first place and differ between web and desktop app. A new device takes over the settings from Drive.
 
-## WebDAV setup
+## NAS setup (FRITZ!Box NAS & other NAS devices)
 
-Create a dedicated recipe folder on your HTTPS WebDAV server. In **Settings → Cloud sync → WebDAV**, enter its direct collection URL (not a share link), username and app password, then select **Connect to WebDAV**. For Nextcloud the URL typically ends in `/remote.php/dav/files/USERNAME/Recipes/`. The URL and username stay on the device; re-enter the password after reopening or reloading the app.
+Smuttje supports syncing with a FRITZ!Box NAS or any other NAS on your local network (or via VPN) in two ways:
 
-The server must support Basic authentication, recursive discovery using depth-one `PROPFIND` (including `.recipe-app`), `MKCOL`, `GET`, conditional `PUT`/`DELETE`, and strong file ETags. For cross-origin requests, configure CORS to allow the app origin, these methods and the `Authorization`, `Depth`, `Content-Type`, `If-Match` and `If-None-Match` headers; expose `ETag` and allow unauthenticated `OPTIONS` preflights. Use the final URL: authenticated redirects are not followed.
+- **NAS (SFTP)** *(Desktop & Android)*: In **Settings → Sync & Data → NAS (SFTP)**, enter your NAS host (e.g. `fritz.box` or `192.168.178.1`), port (`22`), remote recipe folder (e.g. `/FRITZ.NAS/Rezepte`), username, and password. Only local network and VPN addresses are permitted. On Desktop, the password is stored encrypted via the OS keychain (`safeStorage`); on Android it is kept for the current session.
+- **NAS (Network path)** *(Desktop & Chromium browsers)*: Mount your NAS share (e.g. `/Volumes/FRITZ.NAS/Rezepte` on macOS or `\\fritz.box\FRITZ.NAS\Rezepte` on Windows), then enter or browse to the folder in **Settings → Sync & Data → NAS (Network path)**.
+
+When you are outside your home network without an active VPN, Smuttje stays usable offline and shows **NAS unreachable** in the sync status until you reconnect.
 
 **Switching libraries:** a local library is bound to one provider, account and folder, not mirrored to multiple clouds. Changing the dropdown does not transfer or delete files. To move a library, finish syncing on the original provider first, back up the entire recipe folder (including images and `.recipe-app`), then copy its contents into the new provider folder. Connect from a fresh app profile to verify the copy. Do not clear the original profile while it has unsynced changes.
 

@@ -1,6 +1,7 @@
 import { db, imageData, type DocRecord, type RecipeRecord } from '../storage/db'
 import { Drive, type RemoteEntry } from './drive'
-import { WebDav } from './webDav'
+import { getDefaultNetworkPathTransport, NetworkPathDrive, type NetworkPathTransport } from './networkPath'
+import { getDefaultSftpTransport, SftpDrive, type SftpConfig, type SftpTransport } from './sftp'
 import { mergeDoc } from './merge'
 import { basename, dirname } from '../domain/paths'
 
@@ -8,18 +9,68 @@ export const APP_DIR = '.recipe-app'
 // recipe-template is only edited in Drive; the app never marks it dirty, so it's download-only.
 export const DOC_NAMES = ['mealplan', 'shopping', 'recipe-template', 'settings'] as const
 export type DocName = (typeof DOC_NAMES)[number]
-export type Provider = 'google' | 'webdav'
-type RemoteDrive = Pick<Drive, 'listRecursive' | 'ensureFolder' | 'upload' | 'downloadText' | 'downloadBlob' | 'trash'>
+export type Provider = 'google' | 'sftp' | 'network'
+type RemoteDrive = Pick<Drive, 'target' | 'listRecursive' | 'ensureFolder' | 'upload' | 'downloadText' | 'downloadBlob' | 'trash'>
 const SCOPE_DOC = 'local-sync-target' // local only; never in DOC_NAMES
 export class TargetMismatch extends Error {}
 
-async function openTarget(token: string, folder: string, provider: Provider, user: string) {
-  const drive = provider === 'webdav' ? new WebDav(folder, user, token) : new Drive(token)
+/**
+ * Unbinds the local library from its previous sync target so the user can
+ * explicitly switch to a new provider/folder. Local recipes and cached images
+ * are preserved and marked dirty so they upload to the new target.
+ */
+export async function resetSyncTarget(): Promise<void> {
+  const d = await db()
+  await d.delete('docs', SCOPE_DOC)
+  for (const rec of await d.getAll('recipes')) {
+    if (rec.deleted) {
+      await d.delete('recipes', rec.path)
+      continue
+    }
+    await d.put('recipes', { ...rec, driveId: undefined, remoteModified: undefined, dirty: true })
+  }
+  for (const meta of await d.imageMetadata()) {
+    const img = await d.get('images', meta.path)
+    if (!img) continue
+    const data = await imageData(img)
+    if (!data) {
+      await d.delete('images', meta.path)
+      continue
+    }
+    await d.put('images', { path: img.path, mimeType: img.mimeType, data, dirty: true })
+  }
+  for (const name of DOC_NAMES) {
+    const doc = await d.get('docs', name)
+    if (!doc) continue
+    await d.put('docs', { name: doc.name, data: doc.data, dirty: false })
+  }
+}
+
+export type SyncTarget =
+  | { provider: 'google'; token: string; folderId: string }
+  | { provider: 'sftp'; config: SftpConfig; transport?: SftpTransport }
+  | { provider: 'network'; folderPath: string; interactive?: boolean; transport?: NetworkPathTransport }
+
+export function createDrive(target: SyncTarget): { drive: RemoteDrive; folder: string } {
+  if (target.provider === 'sftp') {
+    return { drive: new SftpDrive(target.config, target.transport ?? getDefaultSftpTransport()), folder: target.config.remotePath }
+  }
+  if (target.provider === 'network') {
+    return {
+      drive: new NetworkPathDrive(target.folderPath, target.transport ?? getDefaultNetworkPathTransport(!!target.interactive)),
+      folder: target.folderPath,
+    }
+  }
+  return { drive: new Drive(target.token), folder: target.folderId }
+}
+
+async function openTarget(target: SyncTarget) {
+  const { drive, folder } = createDrive(target)
   const { root, account } = await drive.target(folder)
-  const scope = JSON.stringify([provider, account, root])
+  const scope = JSON.stringify([target.provider, account, root])
   const binding = await (await db()).get('docs', SCOPE_DOC)
   if (binding && binding.data !== scope) throw new TargetMismatch()
-  return { drive, root, scope, bound: !!binding }
+  return { drive, root, scope, bound: !!binding, provider: target.provider }
 }
 
 export interface SyncResult {
@@ -33,9 +84,18 @@ export interface SyncResult {
 const isMarkdown = (p: string) => /\.md$/i.test(p)
 const isImage = (f: RemoteEntry) => f.mimeType.startsWith('image/')
 
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 function conflictPath(path: string): string {
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')
-  return path.replace(/\.md$/i, ` (Konflikt ${stamp}).md`)
+  const dot = path.lastIndexOf('.')
+  const slash = path.lastIndexOf('/')
+  if (dot > slash + 1) return `${path.slice(0, dot)} (Konflikt ${stamp})${path.slice(dot)}`
+  return `${path} (Konflikt ${stamp})`
 }
 
 async function downloadJson(drive: RemoteDrive, id: string, path: string): Promise<unknown> {
@@ -72,8 +132,11 @@ async function verifyLegacy(provider: Provider, files: RemoteEntry[], folders: M
   return { images, matched }
 }
 
-export async function syncWithDrive(token: string, folderId: string, provider: Provider = 'google', user = ''): Promise<SyncResult> {
-  const { drive, root, scope, bound } = await openTarget(token, folderId, provider, user)
+export async function syncWithDrive(targetOrToken: SyncTarget | string, folderId?: string): Promise<SyncResult> {
+  const target: SyncTarget = typeof targetOrToken === 'string'
+    ? { provider: 'google', token: targetOrToken, folderId: folderId ?? '' }
+    : targetOrToken
+  const { drive, root, scope, bound, provider } = await openTarget(target)
   const d = await db()
   const result: SyncResult = { uploaded: 0, downloaded: 0, removed: 0, conflicts: [], imagesChanged: false }
   const { files, folders } = await drive.listRecursive(root)
@@ -114,6 +177,17 @@ export async function syncWithDrive(token: string, folderId: string, provider: P
       continue
     }
     if (r && r.modifiedTime !== rec.remoteModified) {
+      const remoteContent = await drive.downloadText(r.id)
+      if (remoteContent === rec.content) {
+        const latest = await d.get('recipes', rec.path)
+        await d.put('recipes', {
+          ...(latest ?? rec),
+          driveId: r.id,
+          remoteModified: r.modifiedTime,
+          dirty: latest ? latest.updatedAt !== rec.updatedAt : false,
+        })
+        continue
+      }
       // Changed on both sides: keep the remote version under the original name,
       // store the local version as a conflict copy.
       const copyPath = conflictPath(rec.path)
@@ -170,7 +244,40 @@ export async function syncWithDrive(token: string, folderId: string, provider: P
     const existing = remote.get(img.path)
     if (provider !== 'google' && existing && (img.driveId !== existing.id ||
       !('remoteModified' in img) || img.remoteModified !== existing.modifiedTime)) {
-      throw new Error(`Image conflict: ${img.path}. Both versions were kept. Rename the remote file before retrying.`)
+      const remoteBytes = new Uint8Array(await (await drive.downloadBlob(existing.id)).arrayBuffer())
+      if (bytesEqual(new Uint8Array(data), remoteBytes)) {
+        const updated = { path: img.path, mimeType: img.mimeType, data, driveId: existing.id, remoteModified: existing.modifiedTime, dirty: false }
+        await d.put('images', updated)
+        imageIndex.set(img.path, updated)
+        continue
+      }
+      // Keep the remote image under the original path and upload the local version as a conflict copy.
+      const copyPath = conflictPath(img.path)
+      const copyParentId = await drive.ensureFolder(dirname(copyPath), folders)
+      const copyFile = await drive.upload({
+        name: basename(copyPath),
+        parentId: copyParentId,
+        mimeType: img.mimeType,
+        body: new Blob([data], { type: img.mimeType }),
+      })
+      remote.set(copyPath, { ...copyFile, path: copyPath })
+      const copyRec = { path: copyPath, mimeType: img.mimeType, data, driveId: copyFile.id, remoteModified: copyFile.modifiedTime, dirty: false }
+      await d.put('images', copyRec)
+      imageIndex.set(copyPath, copyRec)
+      const kept = {
+        path: img.path,
+        mimeType: img.mimeType,
+        data: remoteBytes.buffer.slice(remoteBytes.byteOffset, remoteBytes.byteOffset + remoteBytes.byteLength),
+        driveId: existing.id,
+        remoteModified: existing.modifiedTime,
+        dirty: false,
+      }
+      await d.put('images', kept)
+      imageIndex.set(img.path, kept)
+      result.uploaded++
+      result.conflicts.push(img.path)
+      result.imagesChanged = true
+      continue
     }
     const parentId = await drive.ensureFolder(dirname(img.path), folders)
     const f = await drive.upload({ id: existing?.id, name: basename(img.path), parentId, mimeType: img.mimeType, body: new Blob([data], { type: img.mimeType }) })
@@ -229,8 +336,11 @@ export async function syncWithDrive(token: string, folderId: string, provider: P
 }
 
 /** Fetch image content on demand. */
-export async function downloadImage(token: string, driveId: string, folder: string, provider: Provider, user = ''): Promise<Blob> {
-  const { drive, bound, root } = await openTarget(token, folder, provider, user)
+export async function downloadImage(targetOrToken: SyncTarget | string, driveId: string, folder?: string): Promise<Blob> {
+  const target: SyncTarget = typeof targetOrToken === 'string'
+    ? { provider: 'google', token: targetOrToken, folderId: folder ?? '' }
+    : targetOrToken
+  const { drive, bound, root, provider } = await openTarget(target)
   if (!bound) {
     if (provider !== 'google') throw new TargetMismatch()
     const { files, folders } = await drive.listRecursive(root)

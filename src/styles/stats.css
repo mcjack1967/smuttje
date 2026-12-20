@@ -180,32 +180,3 @@
   max-height: 280px;
   overflow-y: auto;
 }
-
-.stats-sub-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.stats-sub-kpis > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.stats-sub-kpis span {
-  font-family: var(--mono);
-  font-size: 0.72rem;
-}
-
-.stats-sub-grid {
-  margin-top: 8px;
-}
-
-.stats-sub-grid h3 {
-  margin: 0 0 10px;
-  font-size: 0.9rem;
-  font-family: var(--mono);
-  color: var(--muted);
-}

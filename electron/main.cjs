@@ -3,12 +3,14 @@
 // browsers. Sign-in uses the OAuth flow for installed apps: the system browser
 // redirects to a temporary loopback server (PKCE), and the refresh token is kept
 // encrypted (safeStorage) so later sessions renew access silently.
-const { app, BrowserWindow, ipcMain, net, protocol, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, shell } = require('electron')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
+const sftpBackend = require('./sftp.cjs')
+const networkBackend = require('./networkPath.cjs')
 
 const SCHEME = 'app'
 const ORIGIN = `${SCHEME}://recipes`
@@ -51,6 +53,42 @@ function writeAuth(data) {
 
 function deleteAuth() {
   fs.rmSync(authFile(), { force: true })
+}
+
+// ---- SFTP password storage (encrypted via OS keychain / safeStorage) --------
+
+const sftpAuthFile = () => path.join(app.getPath('userData'), 'sftp-auth.bin')
+
+function readSftpPassword() {
+  try {
+    return safeStorage.decryptString(fs.readFileSync(sftpAuthFile()))
+  } catch {
+    return ''
+  }
+}
+
+function writeSftpPassword(password) {
+  fs.writeFileSync(sftpAuthFile(), safeStorage.encryptString(String(password)))
+}
+
+function deleteSftpPassword() {
+  fs.rmSync(sftpAuthFile(), { force: true })
+}
+
+function assertMainWindow(event) {
+  if (
+    event.sender !== win?.webContents ||
+    event.senderFrame !== win.webContents.mainFrame ||
+    !event.senderFrame.url.startsWith(`${ORIGIN}/`)
+  ) {
+    throw new Error('Unauthorized IPC request')
+  }
+}
+
+function resolveSftpConfig(config) {
+  const raw = config?.password
+  const password = raw && raw !== '__DESKTOP_KEYCHAIN__' ? raw : readSftpPassword()
+  return { ...config, password }
 }
 
 // ---- Google OAuth (installed app, loopback + PKCE) --------------------------
@@ -192,9 +230,78 @@ ipcMain.handle('auth:signOut', async () => {
 // ---- Window -----------------------------------------------------------------
 
 ipcMain.handle('recipe:print', (event, html) => {
-  if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame ||
-    !event.senderFrame.url.startsWith(`${ORIGIN}/`) || typeof html !== 'string') throw new Error('Invalid recipe print request')
+  assertMainWindow(event)
+  if (typeof html !== 'string') throw new Error('Invalid recipe print request')
   return require('./print.cjs').printRecipe(html)
+})
+
+// ---- SFTP & Network Path NAS sync -------------------------------------------
+
+ipcMain.handle('sftp:savePassword', (event, password) => {
+  assertMainWindow(event)
+  writeSftpPassword(password)
+})
+ipcMain.handle('sftp:hasPassword', (event) => {
+  assertMainWindow(event)
+  return Boolean(readSftpPassword())
+})
+ipcMain.handle('sftp:clearPassword', (event) => {
+  assertMainWindow(event)
+  deleteSftpPassword()
+})
+ipcMain.handle('sftp:test', (event, config) => {
+  assertMainWindow(event)
+  return sftpBackend.test(resolveSftpConfig(config))
+})
+ipcMain.handle('sftp:list', (event, config) => {
+  assertMainWindow(event)
+  return sftpBackend.list(resolveSftpConfig(config))
+})
+ipcMain.handle('sftp:mkdir', (event, config, relPath) => {
+  assertMainWindow(event)
+  return sftpBackend.mkdir(resolveSftpConfig(config), relPath)
+})
+ipcMain.handle('sftp:read', (event, config, relPath) => {
+  assertMainWindow(event)
+  return sftpBackend.read(resolveSftpConfig(config), relPath)
+})
+ipcMain.handle('sftp:write', (event, config, relPath, data) => {
+  assertMainWindow(event)
+  return sftpBackend.write(resolveSftpConfig(config), relPath, data)
+})
+ipcMain.handle('sftp:remove', (event, config, relPath) => {
+  assertMainWindow(event)
+  return sftpBackend.remove(resolveSftpConfig(config), relPath)
+})
+
+ipcMain.handle('networkPath:pickFolder', async (event) => {
+  assertMainWindow(event)
+  const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+  return res.canceled || !res.filePaths.length ? null : res.filePaths[0]
+})
+ipcMain.handle('networkPath:test', (event, rootPath) => {
+  assertMainWindow(event)
+  return networkBackend.test(rootPath)
+})
+ipcMain.handle('networkPath:list', (event, rootPath) => {
+  assertMainWindow(event)
+  return networkBackend.list(rootPath)
+})
+ipcMain.handle('networkPath:mkdir', (event, rootPath, relPath) => {
+  assertMainWindow(event)
+  return networkBackend.mkdir(rootPath, relPath)
+})
+ipcMain.handle('networkPath:read', (event, rootPath, relPath) => {
+  assertMainWindow(event)
+  return networkBackend.read(rootPath, relPath)
+})
+ipcMain.handle('networkPath:write', (event, rootPath, relPath, data) => {
+  assertMainWindow(event)
+  return networkBackend.write(rootPath, relPath, data)
+})
+ipcMain.handle('networkPath:remove', (event, rootPath, relPath) => {
+  assertMainWindow(event)
+  return networkBackend.remove(rootPath, relPath)
 })
 
 function openExternal(url) {

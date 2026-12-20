@@ -31,6 +31,12 @@ function SyncBadge() {
       return <span className="sync-badge muted">{t('localOnly')}</span>
     case 'offline':
       return <span className="sync-badge muted">{t('offline')}</span>
+    case 'unreachable':
+      return (
+        <button className="sync-badge warn" title={sync.error} onClick={() => void syncNow()}>
+          {t('nasUnreachableShort')}
+        </button>
+      )
     case 'signedOut':
       return (
         <button className="sync-badge warn" onClick={() => void connect()}>
@@ -66,11 +72,11 @@ function BurgerMenu() {
         <>
           <div className="menu-backdrop" onClick={() => setOpen(false)} />
           <nav className="menu">
-            <NavLink to="/stats" onClick={() => setOpen(false)}>
-              {t('navStats')}
-            </NavLink>
             <NavLink to="/settings" onClick={() => setOpen(false)}>
               {t('navSettings')}
+            </NavLink>
+            <NavLink to="/stats" onClick={() => setOpen(false)}>
+              {t('navStats')}
             </NavLink>
           </nav>
         </>
