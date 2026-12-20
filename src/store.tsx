@@ -5,7 +5,9 @@ import { clearAll, db, type RecipeRecord } from './lib/storage/db'
 import { loadImageUrl } from './lib/domain/imageUrl'
 import { DEVICE_SETTINGS, saveDeviceSettings } from './lib/storage/deviceSettings'
 import { AuthError } from './lib/sync/drive'
-import { webDavFolder } from './lib/sync/webDav'
+import { NasLocalOnlyError, NasUnreachableError } from './lib/sync/nasHost'
+import { clearWebDirectoryHandle, pickNetworkFolder } from './lib/sync/networkPath'
+import { normalizeSftpConfig } from './lib/sync/sftp'
 import {
   collectPlanRecipes,
   normalizeShopping,
@@ -19,7 +21,19 @@ import {
 } from './lib/domain/plan'
 import { dirname, relativePath } from './lib/domain/paths'
 import { getTags, parseRecipe, safeFileName, serializeRecipe, type RecipeDoc } from './lib/domain/recipe'
-import { downloadImage, syncWithDrive, TargetMismatch, type DocName, type Provider } from './lib/sync/sync'
+import { downloadImage, resetSyncTarget, syncWithDrive, TargetMismatch, type DocName, type Provider, type SyncTarget } from './lib/sync/sync'
+import {
+  exportRecipesZip,
+  isBackupDestination,
+  isBackupDue,
+  isBackupFrequency,
+  normalizeRetention,
+  pickLocalBackupFolder,
+  saveBackupToLocal,
+  saveBackupToSync,
+  type BackupDestination,
+  type BackupFrequency,
+} from './lib/storage/backup'
 import { isEditorMode, isShareFormat, isWeekday, parseSyncedSettings, pickSyncedSettings, type BasicShoppingItem, type EditorMode, type PageSize, type RecipeSort, type ShareFormat, type Weekday } from './lib/storage/settings'
 import type { TagCluster } from './lib/domain/tags'
 import { templateMarkdown } from './lib/domain/template'
@@ -37,13 +51,21 @@ export interface Recipe {
 export interface Settings {
   language: Language
   provider: Provider
-  webDavUrl: string
-  webDavUser: string
+  sftpHost: string
+  sftpPort: number
+  sftpUser: string
+  sftpPath: string
+  networkPath: string
   clientId: string
   folderId: string
   folderName: string
   /** Client secret of the Google "Desktop app" OAuth client (desktop app only) */
   clientSecret: string
+  backupFrequency: BackupFrequency
+  backupRetention: number
+  backupDestination: BackupDestination
+  backupLocalPath: string
+  lastBackupAt?: number
   pageSize: PageSize
   weekStartsOn: Weekday
   shareFormat: ShareFormat
@@ -56,27 +78,41 @@ export interface Settings {
 // eslint-disable-next-line react-refresh/only-export-components
 export { PAGE_SIZES, RECIPE_SORTS, type PageSize, type RecipeSort } from './lib/storage/settings'
 
-export type SyncStatus = 'local' | 'signedOut' | 'idle' | 'syncing' | 'error' | 'offline'
+export type SyncStatus = 'local' | 'signedOut' | 'idle' | 'syncing' | 'error' | 'offline' | 'unreachable'
 
 export interface SyncState {
   status: SyncStatus
   lastSync?: number
   error?: string
+  targetMismatch?: boolean
   conflicts: string[]
 }
 
 const SYNCED_KEYS = ['language', 'pageSize', 'recipeSort', 'tagClusters', 'weekStartsOn', 'shareFormat', 'editorMode', 'basicShoppingItems'] as const
+const DESKTOP_KEYCHAIN_SENTINEL = '__DESKTOP_KEYCHAIN__'
+
+function normalizeProvider(p: unknown): Provider {
+  if (p === 'sftp' || p === 'network') return p
+  return 'google'
+}
 
 function loadSettings(stored: Partial<Settings>): Settings {
   const defaults: Settings = {
     language: navigator.language.startsWith('de') ? 'de' : 'en',
     provider: 'google',
-    webDavUrl: '',
-    webDavUser: '',
+    sftpHost: '',
+    sftpPort: 22,
+    sftpUser: '',
+    sftpPath: '',
+    networkPath: '',
     clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
     folderId: '',
     folderName: '',
     clientSecret: '',
+    backupFrequency: 'off',
+    backupRetention: 5,
+    backupDestination: 'local',
+    backupLocalPath: '',
     pageSize: 20,
     weekStartsOn: 1,
     shareFormat: 'markdown',
@@ -85,15 +121,24 @@ function loadSettings(stored: Partial<Settings>): Settings {
     tagClusters: [],
     basicShoppingItems: [],
   }
-  return { ...defaults, ...stored, clientId: stored.clientId || defaults.clientId,
-    provider: stored.provider === 'webdav' ? 'webdav' : 'google',
+  return {
+    ...defaults,
+    ...stored,
+    clientId: stored.clientId || defaults.clientId,
+    provider: normalizeProvider(stored.provider),
+    sftpPort: Number.isInteger(stored.sftpPort) && (stored.sftpPort ?? 0) > 0 ? stored.sftpPort! : 22,
+    backupFrequency: isBackupFrequency(stored.backupFrequency) ? stored.backupFrequency : defaults.backupFrequency,
+    backupRetention: normalizeRetention(stored.backupRetention, defaults.backupRetention),
+    backupDestination: isBackupDestination(stored.backupDestination) ? stored.backupDestination : defaults.backupDestination,
+    backupLocalPath: typeof stored.backupLocalPath === 'string' ? stored.backupLocalPath : '',
+    lastBackupAt: typeof stored.lastBackupAt === 'number' && Number.isFinite(stored.lastBackupAt) ? stored.lastBackupAt : undefined,
     shareFormat: isShareFormat(stored.shareFormat) ? stored.shareFormat : defaults.shareFormat,
     editorMode: isEditorMode(stored.editorMode) ? stored.editorMode : defaults.editorMode,
-    weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn }
+    weekStartsOn: isWeekday(stored.weekStartsOn) ? stored.weekStartsOn : defaults.weekStartsOn,
+  }
 }
 
 const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` : name)
-const folderFor = (s: Settings) => s.provider === 'webdav' ? s.webDavUrl : s.folderId
 const libraryLock = <T,>(work: () => Promise<T>) => navigator.locks.request('recipes-cloud-sync', work)
 
 async function resizeImage(file: File, maxSize = 1600): Promise<Blob> {
@@ -125,10 +170,32 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const [loaded, setLoaded] = useState(false)
   const [sync, setSync] = useState<SyncState>({ status: 'local', conflicts: [] })
   const syncing = useRef(false)
-  const davPassword = useRef('')
-  const tokenFor = useCallback((s: Settings, interactive: boolean) => s.provider === 'webdav'
-    ? davPassword.current
-    : getToken(s, interactive), [])
+  const backingUp = useRef(false)
+  const sftpPassword = useRef('')
+  const [hasSftpPassword, setHasSftpPassword] = useState(false)
+  const hasDesktopKeychainPassword = useRef(false)
+  const buildTarget = useCallback(async (s: Settings, interactive: boolean): Promise<SyncTarget | null> => {
+    if (s.provider === 'sftp') {
+      const pw = sftpPassword.current || (hasDesktopKeychainPassword.current ? DESKTOP_KEYCHAIN_SENTINEL : '')
+      if (!pw) return null
+      return {
+        provider: 'sftp',
+        config: {
+          host: s.sftpHost,
+          port: s.sftpPort,
+          user: s.sftpUser,
+          password: pw,
+          remotePath: s.sftpPath,
+        },
+      }
+    }
+    if (s.provider === 'network') {
+      if (!s.networkPath) return null
+      return { provider: 'network', folderPath: s.networkPath, interactive }
+    }
+    const token = await getToken(s, interactive)
+    return token ? { provider: 'google', token, folderId: s.folderId } : null
+  }, [])
   const syncAgain = useRef(false)
   const syncTimer = useRef<number | undefined>(undefined)
   const [imageUrls, setImageUrls] = useState(() => new Map<string, Promise<string | null>>())
@@ -194,11 +261,17 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const runSync = useCallback(
     async (interactive: boolean) => {
       const s = settingsRef.current
-      if (s.provider === 'webdav' ? !s.webDavUrl || !s.webDavUser : !s.clientId || !s.folderId) {
+      const configured =
+        s.provider === 'sftp'
+          ? Boolean(s.sftpHost && s.sftpUser && s.sftpPath)
+          : s.provider === 'network'
+            ? Boolean(s.networkPath)
+            : Boolean(s.clientId && s.folderId)
+      if (!configured) {
         setSync((p) => ({ ...p, status: 'local' }))
         return
       }
-      if (!navigator.onLine) {
+      if (s.provider === 'google' && !navigator.onLine) {
         setSync((p) => ({ ...p, status: 'offline' }))
         return
       }
@@ -208,24 +281,42 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       }
       syncing.current = true
       try {
-        setSync((p) => ({ ...p, status: 'syncing', error: undefined }))
-        const token = await tokenFor(s, interactive)
-        if (!token) {
+        setSync((p) => ({ ...p, status: 'syncing', error: undefined, targetMismatch: false }))
+        const target = await buildTarget(s, interactive)
+        if (!target) {
           setSync((p) => ({ ...p, status: 'signedOut' }))
           return
         }
-        const result = await libraryLock(() => syncWithDrive(token, folderFor(s), s.provider, s.webDavUser))
+        const result = await libraryLock(() => syncWithDrive(target))
         if (result.imagesChanged) setImageUrls(new Map())
         await reload()
-        setSync({ status: 'idle', lastSync: Date.now(), conflicts: result.conflicts })
+        setSync({ status: 'idle', lastSync: Date.now(), conflicts: result.conflicts, targetMismatch: false })
       } catch (e) {
-        if (e instanceof AuthError) {
-          if (s.provider === 'webdav') davPassword.current = ''
-          else clearToken()
-          setSync((p) => s.provider === 'webdav' ? { ...p, status: 'error', error: e.message } : { ...p, status: 'signedOut' })
+        if (e instanceof NasUnreachableError) {
+          setSync((p) => ({ ...p, status: 'unreachable', error: translate(s.language, 'nasUnreachable'), targetMismatch: false }))
+        } else if (e instanceof NasLocalOnlyError) {
+          setSync((p) => ({ ...p, status: 'error', error: translate(s.language, 'nasLocalOnly'), targetMismatch: false }))
+        } else if (e instanceof AuthError) {
+          if (s.provider === 'sftp') {
+            sftpPassword.current = ''
+            hasDesktopKeychainPassword.current = false
+            setHasSftpPassword(false)
+            void window.desktop?.sftp?.clearPassword().catch(() => {})
+            setSync((p) => ({ ...p, status: 'error', error: translate(s.language, 'sftpAuthError'), targetMismatch: false }))
+          } else if (s.provider === 'network') {
+            setSync((p) => ({ ...p, status: 'signedOut', targetMismatch: false }))
+          } else {
+            clearToken()
+            setSync((p) => ({ ...p, status: 'signedOut', targetMismatch: false }))
+          }
         } else {
-          setSync((p) => ({ ...p, status: 'error', error: e instanceof TargetMismatch
-            ? translate(s.language, 'targetMismatch') : e instanceof Error ? e.message : String(e) }))
+          const mismatch = e instanceof TargetMismatch
+          setSync((p) => ({
+            ...p,
+            status: 'error',
+            targetMismatch: mismatch,
+            error: mismatch ? translate(s.language, 'targetMismatch') : e instanceof Error ? e.message : String(e),
+          }))
         }
       } finally {
         syncing.current = false
@@ -235,7 +326,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
         }
       }
     },
-    [reload, tokenFor],
+    [buildTarget, reload],
   )
 
   const scheduleSync = useCallback(() => {
@@ -243,11 +334,62 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     syncTimer.current = window.setTimeout(() => void runSync(false), 2000)
   }, [runSync])
 
+  const runBackup = useCallback(
+    async (interactive: boolean) => {
+      if (backingUp.current) return null
+      backingUp.current = true
+      try {
+        const s = settingsRef.current
+        const retention = normalizeRetention(s.backupRetention)
+        let res = null
+        if (s.backupDestination === 'sync') {
+          const target = await buildTarget(s, interactive)
+          if (!target) {
+            if (!interactive) return null
+            throw new Error(translate(s.language, 'backupSyncNotConfigured'))
+          }
+          res = await saveBackupToSync(target, retention)
+        } else {
+          res = await saveBackupToLocal(s.backupLocalPath, retention, interactive)
+        }
+        if (res) {
+          const next = { ...settingsRef.current, lastBackupAt: Date.now() }
+          settingsRef.current = next
+          setSettings(next)
+          await saveDeviceSettings(next)
+        }
+        return res
+      } finally {
+        backingUp.current = false
+      }
+    },
+    [buildTarget],
+  )
+
+  const checkScheduledBackup = useCallback(() => {
+    const s = settingsRef.current
+    if (!isBackupDue(s.backupFrequency, s.lastBackupAt)) return
+    void runBackup(false).catch(() => {})
+  }, [runBackup])
+
   useEffect(() => {
-    void reload().then(() => runSync(false)).catch((error: unknown) =>
+    const init = async () => {
+      if (window.desktop?.sftp) {
+        const saved = await window.desktop.sftp.hasPassword().catch(() => false)
+        hasDesktopKeychainPassword.current = saved
+        setHasSftpPassword(saved)
+      }
+      await reload()
+      await runSync(false)
+      checkScheduledBackup()
+    }
+    void init().catch((error: unknown) =>
       setSync(p => ({ ...p, status: 'error', error: error instanceof Error ? error.message : String(error) })))
     if (settingsRef.current.provider === 'google' && settingsRef.current.clientId) preloadGoogleScript().catch(() => {})
-    const onWake = () => void runSync(false)
+    const onWake = () => {
+      void runSync(false)
+      checkScheduledBackup()
+    }
     window.addEventListener('focus', onWake)
     window.addEventListener('online', onWake)
     const interval = window.setInterval(onWake, 5 * 60_000)
@@ -256,7 +398,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       window.removeEventListener('online', onWake)
       window.clearInterval(interval)
     }
-  }, [reload, runSync])
+  }, [checkScheduledBackup, reload, runSync])
 
   // ---- Settings ------------------------------------------------------------
 
@@ -271,9 +413,12 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
-      const connectionChange = ['folderId', 'clientId', 'clientSecret', 'provider', 'webDavUrl', 'webDavUser'].some(k => k in patch)
+      const connectionChange = ['folderId', 'clientId', 'clientSecret', 'provider', 'sftpHost', 'sftpPort', 'sftpUser', 'sftpPath', 'networkPath'].some(k => k in patch)
       if (connectionChange && syncing.current) return
-      if (patch.provider) davPassword.current = ''
+      if (patch.provider) {
+        sftpPassword.current = ''
+        if (!hasDesktopKeychainPassword.current) setHasSftpPassword(false)
+      }
       const next = { ...settingsRef.current, ...patch }
       settingsRef.current = next
       setSettings(next)
@@ -290,12 +435,36 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   )
 
   const connect = useCallback(() => runSync(true), [runSync])
-  const connectWebDav = (folder: string, user: string, password: string) => {
-    if (settingsRef.current.provider !== 'webdav' || syncing.current) return
-    const url = webDavFolder(folder.trim())
-    if (!user.trim() || user.includes(':') || !password) throw new Error('Invalid WebDAV credentials')
-    davPassword.current = password
-    updateSettings({ webDavUrl: url, webDavUser: user.trim() })
+  const connectSftp = async (host: string, port: number, user: string, password: string, remotePath: string) => {
+    if (settingsRef.current.provider !== 'sftp' || syncing.current) return
+    const normalized = normalizeSftpConfig({ host, port, user, password, remotePath })
+    sftpPassword.current = normalized.password
+    setHasSftpPassword(true)
+    if (window.desktop?.sftp) {
+      await window.desktop.sftp.savePassword(normalized.password)
+      hasDesktopKeychainPassword.current = true
+    }
+    updateSettings({
+      sftpHost: normalized.host,
+      sftpPort: normalized.port,
+      sftpUser: normalized.user,
+      sftpPath: normalized.remotePath,
+    })
+  }
+
+  const connectNetworkPath = (folderPath: string) => {
+    if (settingsRef.current.provider !== 'network' || syncing.current) return
+    const trimmed = folderPath.trim()
+    if (!trimmed) throw new Error('Network path is required')
+    updateSettings({ networkPath: trimmed })
+  }
+
+  const pickNetworkPath = async (): Promise<string | null> => {
+    if (syncing.current) return null
+    const picked = await pickNetworkFolder()
+    if (!picked) return null
+    updateSettings({ networkPath: picked.path })
+    return picked.path
   }
 
   const getAccessToken = useCallback(
@@ -306,10 +475,20 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const disconnect = useCallback(async () => {
     if (syncing.current) return
     const s = settingsRef.current
-    if (s.provider === 'webdav') davPassword.current = ''
-    else revoke()
+    if (s.provider === 'sftp') {
+      sftpPassword.current = ''
+      hasDesktopKeychainPassword.current = false
+      setHasSftpPassword(false)
+      await window.desktop?.sftp?.clearPassword().catch(() => {})
+    } else if (s.provider === 'network') {
+      await clearWebDirectoryHandle()
+      updateSettings({ networkPath: '' })
+      return
+    } else {
+      revoke()
+    }
     setSync((p) => ({ ...p, status: 'signedOut' }))
-  }, [])
+  }, [updateSettings])
 
   // ---- Recipes -------------------------------------------------------------
 
@@ -412,15 +591,15 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       if (cached) return cached
       const request = loadImageUrl(path, async id => {
         const s = settingsRef.current
-        const token = await tokenFor(s, false)
-        return token ? downloadImage(token, id, folderFor(s), s.provider, s.webDavUser) : null
+        const target = await buildTarget(s, false)
+        return target ? downloadImage(target, id) : null
       })
       imageUrls.set(path, request)
       const forget = () => { if (imageUrls.get(path) === request) imageUrls.delete(path) }
       void request.then(url => { if (!url) forget() }, forget)
       return request
     },
-    [imageUrls, tokenFor],
+    [buildTarget, imageUrls],
   )
 
   const importFiles = useCallback(
@@ -522,9 +701,16 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     sync,
     pending,
     connect,
-    connectWebDav,
-    hasWebDavPassword: !!davPassword.current,
+    connectSftp,
+    hasSftpPassword,
+    connectNetworkPath,
+    pickNetworkPath,
     disconnect,
+    switchSyncTarget: async () => {
+      await libraryLock(() => resetSyncTarget())
+      await reload()
+      await runSync(true)
+    },
     syncNow: () => runSync(true),
     getAccessToken,
     recipes,
@@ -544,6 +730,13 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     prunePastShopping,
     recipeTemplate,
     resetLocal,
+    exportRecipes: () => exportRecipesZip(),
+    runBackup: () => runBackup(true),
+    pickBackupFolder: async () => {
+      const picked = await pickLocalBackupFolder()
+      if (picked) updateSettings({ backupLocalPath: picked })
+      return picked
+    },
   }
 }
 

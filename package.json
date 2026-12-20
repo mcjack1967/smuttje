@@ -39,6 +39,7 @@
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.7",
     "remark-gfm": "^4.0.1",
+    "ssh2": "^2.0.0",
     "wa-sqlite": "^1.0.0"
   },
   "devDependencies": {
@@ -47,7 +48,6 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "@xmldom/xmldom": "^0.9.12",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "fake-indexeddb": "^6.2.8",
@@ -68,7 +68,12 @@
     "files": [
       "dist/**",
       "electron/**",
-      "!node_modules/**"
+      "!node_modules/**",
+      "node_modules/ssh2/**",
+      "node_modules/asn1/**",
+      "node_modules/safer-buffer/**",
+      "node_modules/bcrypt-pbkdf/**",
+      "node_modules/tweetnacl/**"
     ],
     "mac": {
       "target": [

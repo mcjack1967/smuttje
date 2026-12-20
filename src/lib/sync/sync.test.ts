@@ -69,8 +69,8 @@ describe('syncWithDrive', () => {
     await putLocal('Gone.md', 'removed remotely', { driveId: 'gone', dirty: false })
     // Lazy reads can race startup sync. Only fetch the proven ID, without
     // claiming the target or replaying pending changes just for an image.
-    expect(await (await downloadImage('t', img.id, 'root', 'google')).text()).toBe('image')
-    await expect(downloadImage('t', 'stale', 'root', 'google')).rejects.toBeInstanceOf(TargetMismatch)
+    expect(await (await downloadImage('t', img.id, 'root')).text()).toBe('image')
+    await expect(downloadImage('t', 'stale', 'root')).rejects.toBeInstanceOf(TargetMismatch)
     expect(await d.getAllKeys('docs')).toEqual([])
     await syncWithDrive('t', 'root')
     expect(await d.get('recipes', 'Gone.md')).toBeUndefined()
@@ -87,7 +87,7 @@ describe('syncWithDrive', () => {
     await d.put('images', { path: 'a.jpg', driveId: img.id, mimeType: 'image/jpeg', dirty: false })
     putRemote('R.md', 'different remote file')
     await expect(syncWithDrive('t', 'root')).rejects.toBeInstanceOf(TargetMismatch)
-    await expect(downloadImage('t', img.id, 'root', 'google')).rejects.toBeInstanceOf(TargetMismatch)
+    await expect(downloadImage('t', img.id, 'root')).rejects.toBeInstanceOf(TargetMismatch)
     expect(remote.get('R.md')?.content).toBe('different remote file')
     expect(await d.get('recipes', 'R.md')).toMatchObject({ content: 'offline edit', dirty: true })
     expect(await d.getAllKeys('docs')).toEqual([])
