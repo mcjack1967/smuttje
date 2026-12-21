@@ -108,7 +108,7 @@ function loadSettings(stored: Partial<Settings>): Settings {
     clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
     folderId: '',
     folderName: '',
-    clientSecret: '',
+    clientSecret: import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET ?? '',
     backupFrequency: 'off',
     backupRetention: 5,
     backupDestination: 'local',
