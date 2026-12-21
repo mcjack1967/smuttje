@@ -59,14 +59,14 @@ jobs:
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
         run: |
+          npm run build
           if [ -n "$MAC_CSC_LINK" ]; then
             export CSC_LINK="$MAC_CSC_LINK"
             export CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+            npx electron-builder --mac --publish never
           else
-            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            npx electron-builder --mac --publish never -c.mac.identity="-"
           fi
-          npm run build
-          npx electron-builder --mac --publish never
       - uses: actions/upload-artifact@v7
         with:
           name: macos-desktop
@@ -191,17 +191,37 @@ jobs:
       - run: npm run cap:sync:ios
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_IOS_CLIENT_ID }}
+      - name: Cache Swift packages
+        id: spm-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ios/SourcePackages
+            ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          key: ios-spm-${{ hashFiles('package-lock.json', 'ios/App/CapApp-SPM/Package.swift') }}
       - name: Resolve Swift packages
+        if: steps.spm-cache.outputs.cache-hit != 'true'
         run: |
-          xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -destination 'generic/platform=iOS' \
-            -clonedSourcePackagesDirPath ios/SourcePackages \
-            -scmProvider system \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            -resolvePackageDependencies
+          for attempt in 1 2 3; do
+            echo "Resolving Swift packages (attempt $attempt/3)..."
+            if perl -e 'alarm 180; exec @ARGV' -- \
+              xcodebuild \
+                -project ios/App/App.xcodeproj \
+                -scheme App \
+                -destination 'generic/platform=iOS' \
+                -clonedSourcePackagesDirPath ios/SourcePackages \
+                -scmProvider system \
+                -packageAuthorizationProvider netrc \
+                -disablePackageRepositoryCache \
+                -skipPackagePluginValidation \
+                -skipMacroValidation \
+                -resolvePackageDependencies; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed or timed out; clearing SPM cache before retry..."
+            rm -rf ios/SourcePackages ~/Library/Caches/org.swift.swiftpm
+          done
+          exit 1
       - name: Build unsigned iOS IPA
         env:
           VERSION: ${{ needs.test.outputs.version }}

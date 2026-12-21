@@ -9,8 +9,19 @@ const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const sftpBackend = require('./sftp.cjs')
 const networkBackend = require('./networkPath.cjs')
+
+let sftpBackend = null
+const getSftpBackend = () => (sftpBackend ??= require('./sftp.cjs'))
+
+process.on('uncaughtException', (err) => {
+  const detail = err instanceof Error ? err.stack || err.message : String(err)
+  if (app.isReady()) {
+    dialog.showErrorBox('Smuttje', detail)
+  } else {
+    console.error(detail)
+  }
+})
 
 const SCHEME = 'app'
 const ORIGIN = `${SCHEME}://recipes`
@@ -251,27 +262,27 @@ ipcMain.handle('sftp:clearPassword', (event) => {
 })
 ipcMain.handle('sftp:test', (event, config) => {
   assertMainWindow(event)
-  return sftpBackend.test(resolveSftpConfig(config))
+  return getSftpBackend().test(resolveSftpConfig(config))
 })
 ipcMain.handle('sftp:list', (event, config) => {
   assertMainWindow(event)
-  return sftpBackend.list(resolveSftpConfig(config))
+  return getSftpBackend().list(resolveSftpConfig(config))
 })
 ipcMain.handle('sftp:mkdir', (event, config, relPath) => {
   assertMainWindow(event)
-  return sftpBackend.mkdir(resolveSftpConfig(config), relPath)
+  return getSftpBackend().mkdir(resolveSftpConfig(config), relPath)
 })
 ipcMain.handle('sftp:read', (event, config, relPath) => {
   assertMainWindow(event)
-  return sftpBackend.read(resolveSftpConfig(config), relPath)
+  return getSftpBackend().read(resolveSftpConfig(config), relPath)
 })
 ipcMain.handle('sftp:write', (event, config, relPath, data) => {
   assertMainWindow(event)
-  return sftpBackend.write(resolveSftpConfig(config), relPath, data)
+  return getSftpBackend().write(resolveSftpConfig(config), relPath, data)
 })
 ipcMain.handle('sftp:remove', (event, config, relPath) => {
   assertMainWindow(event)
-  return sftpBackend.remove(resolveSftpConfig(config), relPath)
+  return getSftpBackend().remove(resolveSftpConfig(config), relPath)
 })
 
 ipcMain.handle('networkPath:pickFolder', async (event) => {
