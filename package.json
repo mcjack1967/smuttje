@@ -1,6 +1,7 @@
 {
   "name": "recipes",
   "description": "Markdown-Rezepte, Wochenplan und Einkaufsliste",
+  "license": "MIT",
   "private": true,
   "version": "0.0.8",
   "type": "module",
@@ -65,11 +66,13 @@
     "directories": {
       "output": "release"
     },
+    "npmRebuild": false,
     "files": [
       "dist/**",
       "electron/**",
       "!node_modules/**",
       "node_modules/ssh2/**",
+      "!node_modules/ssh2/lib/protocol/crypto/build/**",
       "node_modules/asn1/**",
       "node_modules/safer-buffer/**",
       "node_modules/bcrypt-pbkdf/**",
