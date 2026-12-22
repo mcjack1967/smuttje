@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
@@ -40,7 +39,7 @@ jobs:
     name: Build macOS Desktop
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - name: Checkout
         shell: bash
@@ -52,21 +51,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Check SignPath configuration
-        id: signpath
-        shell: bash
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_MACOS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          SIGNPATH_ARTIFACT_CONFIG_SLUG: ${{ vars.SIGNPATH_MACOS_ARTIFACT_CONFIG_SLUG }}
-        run: |
-          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORGANIZATION_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ] && [ -n "$SIGNPATH_SIGNING_POLICY_SLUG" ] && [ -n "$SIGNPATH_ARTIFACT_CONFIG_SLUG" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build macOS Desktop
         shell: bash
         env:
@@ -74,49 +58,16 @@ jobs:
           VITE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_DESKTOP_CLIENT_SECRET }}
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
         run: |
           npm run build
-          if [ "$SIGNPATH_ENABLED" != "true" ] && [ -n "$MAC_CSC_LINK" ]; then
+          if [ -n "$MAC_CSC_LINK" ]; then
             export CSC_LINK="$MAC_CSC_LINK"
             export CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
             npx electron-builder --mac --publish never
           else
             npx electron-builder --mac --publish never -c.mac.identity="-"
           fi
-      - name: Upload unsigned macOS artifacts for SignPath
-        if: steps.signpath.outputs.enabled == 'true'
-        id: upload-unsigned-mac
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-desktop-unsigned
-          path: |
-            release/*.dmg
-            release/*.zip
-          if-no-files-found: error
-      - name: Sign macOS artifacts with SignPath
-        if: steps.signpath.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_MACOS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_MACOS_ARTIFACT_CONFIG_SLUG }}
-          github-artifact-id: ${{ steps.upload-unsigned-mac.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 1800
-          output-artifact-directory: release-signed
-      - name: Upload signed macOS artifacts
-        if: steps.signpath.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-desktop
-          path: release-signed/*
-          if-no-files-found: error
-      - name: Upload macOS artifacts
-        if: steps.signpath.outputs.enabled != 'true'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-desktop
           path: |
@@ -128,7 +79,7 @@ jobs:
     name: Build Windows Desktop
     needs: test
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - name: Checkout
         shell: bash
@@ -140,20 +91,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Check SignPath configuration
-        id: signpath
-        shell: bash
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_WINDOWS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-        run: |
-          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORGANIZATION_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ] && [ -n "$SIGNPATH_SIGNING_POLICY_SLUG" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build Windows Desktop
         shell: bash
         env:
@@ -161,9 +98,8 @@ jobs:
           VITE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_DESKTOP_CLIENT_SECRET }}
           WIN_CERT_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CERT_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
         run: |
-          if [ "$SIGNPATH_ENABLED" != "true" ] && [ -n "$WIN_CERT_LINK" ]; then
+          if [ -n "$WIN_CERT_LINK" ]; then
             export WIN_CSC_LINK="$WIN_CERT_LINK"
             export WIN_CSC_KEY_PASSWORD="$WIN_CERT_KEY_PASSWORD"
           else
@@ -171,39 +107,7 @@ jobs:
           fi
           npm run build
           npx electron-builder --win --x64 --publish never
-      - name: Upload unsigned Windows artifacts for SignPath
-        if: steps.signpath.outputs.enabled == 'true'
-        id: upload-unsigned-windows
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-desktop-unsigned
-          path: |
-            release/*.exe
-            release/*.zip
-          if-no-files-found: error
-      - name: Sign Windows artifacts with SignPath
-        if: steps.signpath.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_WINDOWS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_WINDOWS_ARTIFACT_CONFIG_SLUG }}
-          github-artifact-id: ${{ steps.upload-unsigned-windows.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 1800
-          output-artifact-directory: release-signed
-      - name: Upload signed Windows artifacts
-        if: steps.signpath.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-desktop
-          path: release-signed/*
-          if-no-files-found: error
-      - name: Upload Windows artifacts
-        if: steps.signpath.outputs.enabled != 'true'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-desktop
           path: |
@@ -215,7 +119,7 @@ jobs:
     name: Build Android App
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - name: Checkout
         shell: bash
@@ -234,25 +138,9 @@ jobs:
       - run: npm run cap:sync:android
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-      - name: Check SignPath configuration
-        id: signpath
-        shell: bash
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_ANDROID_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          SIGNPATH_ARTIFACT_CONFIG_SLUG: ${{ vars.SIGNPATH_ANDROID_ARTIFACT_CONFIG_SLUG }}
-        run: |
-          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORGANIZATION_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ] && [ -n "$SIGNPATH_SIGNING_POLICY_SLUG" ] && [ -n "$SIGNPATH_ARTIFACT_CONFIG_SLUG" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Build release APK (for SignPath or keystore) or debug APK
+      - name: Build signed release APK (if keystore configured) or debug APK
         env:
           VERSION: ${{ needs.test.outputs.version }}
-          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -261,11 +149,7 @@ jobs:
           mkdir -p release
           cd android
           chmod +x gradlew
-          if [ "$SIGNPATH_ENABLED" = "true" ]; then
-            ./gradlew assembleRelease --no-daemon
-            BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-            "$BUILD_TOOLS/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "../release/Smuttje-Android-${VERSION}.apk"
-          elif [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             ./gradlew assembleRelease --no-daemon
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > keystore.jks
             BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
@@ -282,37 +166,7 @@ jobs:
             ./gradlew assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk "../release/Smuttje-Android-${VERSION}-debug.apk"
           fi
-      - name: Upload unsigned Android APK for SignPath
-        if: steps.signpath.outputs.enabled == 'true'
-        id: upload-unsigned-android
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-app-unsigned
-          path: release/*.apk
-          if-no-files-found: error
-      - name: Sign Android APK with SignPath
-        if: steps.signpath.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_ANDROID_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ANDROID_ARTIFACT_CONFIG_SLUG }}
-          github-artifact-id: ${{ steps.upload-unsigned-android.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 1800
-          output-artifact-directory: release-signed
-      - name: Upload signed Android APK
-        if: steps.signpath.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-app
-          path: release-signed/*.apk
-          if-no-files-found: error
-      - name: Upload Android APK
-        if: steps.signpath.outputs.enabled != 'true'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: android-app
           path: release/*.apk
