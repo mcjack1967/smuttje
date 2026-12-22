@@ -63,9 +63,9 @@ jobs:
           if [ -n "$MAC_CSC_LINK" ]; then
             export CSC_LINK="$MAC_CSC_LINK"
             export CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
-            npx electron-builder --mac --publish never
+            npx electron-builder --mac --arm64 --x64 --publish never
           else
-            npx electron-builder --mac --publish never -c.mac.identity="-"
+            npx electron-builder --mac --arm64 --x64 --publish never -c.mac.identity="-"
           fi
       - uses: actions/upload-artifact@v7
         with:
