@@ -177,27 +177,9 @@ The same web app runs as a native desktop app (`electron/`). Google sign-in uses
    - macOS installers (`.dmg` + `.zip`): `npm run desktop:dist:mac` (set `CSC_IDENTITY_AUTO_DISCOVERY=false` if building unsigned locally)
    - Windows portable ZIP (works on Apple Silicon without Rosetta): `npm run desktop:build:win` → `release/Smuttje-Windows-<version>.zip`
    - Windows NSIS `.exe` installer + ZIP: `npm run desktop:dist:win` (natively on Windows, or on Apple Silicon with Rosetta)
-4. **GitHub Releases (`.github/workflows/release-desktop.yml` and `.github/workflows/release.yml`):** Push a version tag (e.g. `git tag v0.0.8 && git push origin v0.0.8`) or push to `main` / trigger manually.
-   - **SignPath code signing (recommended):** Configure the GitHub Actions secret `SIGNPATH_API_TOKEN` and repository variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, and `SIGNPATH_SIGNING_POLICY_SLUG`.
-     - **Windows** signs automatically once the variables above are set (optional overrides: `SIGNPATH_WINDOWS_ARTIFACT_CONFIG_SLUG`, `SIGNPATH_WINDOWS_SIGNING_POLICY_SLUG`).
-     - **Android** signs via SignPath when `SIGNPATH_ANDROID_ARTIFACT_CONFIG_SLUG` is also set (optional override: `SIGNPATH_ANDROID_SIGNING_POLICY_SLUG`).
-     - **macOS** signs via SignPath when `SIGNPATH_MACOS_ARTIFACT_CONFIG_SLUG` is also set (optional override: `SIGNPATH_MACOS_SIGNING_POLICY_SLUG`; requires an Apple Developer ID certificate configured in SignPath).
-   - **Direct certificate fallback (optional secrets):** `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` for macOS; `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` for Windows; `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` for Android. Without signing secrets, unsigned builds are produced automatically.
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Committers and reviewers:** [Kevin Kramer (@mcjack1967)](https://github.com/mcjack1967)
-- **Approvers:** [Kevin Kramer (@mcjack1967)](https://github.com/mcjack1967)
-
-### Privacy policy
-
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
-
-When you explicitly configure optional sync in Settings:
-- **Google Drive sync** connects directly from your device to your Google Drive account using OAuth and is subject to [Google's Privacy Policy](https://policies.google.com/privacy).
-- **NAS sync (SFTP / network path)** connects only to the local network or VPN server address you configure.
+4. **GitHub Releases (`.github/workflows/release-desktop.yml`):** Push a version tag (e.g. `git tag v0.0.8 && git push origin v0.0.8`) or trigger the workflow manually. It builds macOS (`.dmg`/`.zip` for arm64 + x64) and Windows (`.exe`/`.zip` for x64) and attaches them to a draft GitHub Release.
+   - **macOS signing & notarization (optional secrets):** `MAC_CSC_LINK` (base64 `.p12` Developer ID Application cert), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
+   - **Windows signing (optional secrets):** `WIN_CSC_LINK` (base64 `.pfx`/`.p12`), `WIN_CSC_KEY_PASSWORD`. Without signing secrets, unsigned installers are built automatically.
 
 ## Project structure
 
