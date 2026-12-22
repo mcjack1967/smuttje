@@ -61,7 +61,7 @@
   },
   "main": "electron/main.cjs",
   "build": {
-    "appId": "de.recipes.app",
+    "appId": "de.smuttje.app",
     "productName": "Smuttje",
     "directories": {
       "output": "release"

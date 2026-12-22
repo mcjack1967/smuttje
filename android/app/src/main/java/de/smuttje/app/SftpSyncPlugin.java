@@ -1,4 +1,4 @@
-package de.recipes.app;
+package de.smuttje.app;
 
 import android.util.Base64;
 import com.getcapacitor.JSArray;

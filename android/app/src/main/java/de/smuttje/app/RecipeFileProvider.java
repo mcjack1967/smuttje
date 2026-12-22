@@ -1,4 +1,4 @@
-package de.recipes.app;
+package de.smuttje.app;
 
 import androidx.core.content.FileProvider;
 

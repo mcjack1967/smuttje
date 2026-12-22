@@ -7,11 +7,13 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
   build-mac:
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         shell: bash
@@ -26,24 +28,83 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
-      - name: Package macOS installers
-        run: npx electron-builder --mac --arm64 --x64 --publish never
+      - name: Check SignPath configuration
+        id: signpath
+        shell: bash
         env:
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CSC_LINK != '' }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_MACOS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIG_SLUG: ${{ vars.SIGNPATH_MACOS_ARTIFACT_CONFIG_SLUG }}
+        run: |
+          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORGANIZATION_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ] && [ -n "$SIGNPATH_SIGNING_POLICY_SLUG" ] && [ -n "$SIGNPATH_ARTIFACT_CONFIG_SLUG" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Package macOS installers
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      - uses: actions/upload-artifact@v7
+          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
+        run: |
+          if [ "$SIGNPATH_ENABLED" != "true" ] && [ -n "$MAC_CSC_LINK" ]; then
+            export CSC_LINK="$MAC_CSC_LINK"
+            export CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+            export CSC_IDENTITY_AUTO_DISCOVERY=true
+            npx electron-builder --mac --arm64 --x64 --publish never
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            npx electron-builder --mac --arm64 --x64 --publish never -c.mac.identity="-"
+          fi
+      - name: Upload unsigned macOS artifacts for SignPath
+        if: steps.signpath.outputs.enabled == 'true'
+        id: upload-unsigned-mac
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos-unsigned
+          path: |
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: error
+      - name: Sign macOS artifacts with SignPath
+        if: steps.signpath.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_MACOS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_MACOS_ARTIFACT_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-mac.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: release-signed
+      - name: Upload signed macOS artifacts
+        if: steps.signpath.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos
+          path: release-signed/*
+          if-no-files-found: error
+      - name: Upload macOS artifacts
+        if: steps.signpath.outputs.enabled != 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-macos
           path: |
             release/*.dmg
             release/*.zip
+          if-no-files-found: error
 
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         shell: bash
@@ -56,18 +117,73 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Package Windows installers
-        run: npx electron-builder --win --x64 --publish never
+      - name: Check SignPath configuration
+        id: signpath
+        shell: bash
         env:
-          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' }}
-      - uses: actions/upload-artifact@v7
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_WINDOWS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORGANIZATION_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ] && [ -n "$SIGNPATH_SIGNING_POLICY_SLUG" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Package Windows installers
+        shell: bash
+        env:
+          WIN_CERT_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CERT_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
+        run: |
+          if [ "$SIGNPATH_ENABLED" != "true" ] && [ -n "$WIN_CERT_LINK" ]; then
+            export WIN_CSC_LINK="$WIN_CERT_LINK"
+            export WIN_CSC_KEY_PASSWORD="$WIN_CERT_KEY_PASSWORD"
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npx electron-builder --win --x64 --publish never
+      - name: Upload unsigned Windows artifacts for SignPath
+        if: steps.signpath.outputs.enabled == 'true'
+        id: upload-unsigned-windows
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-unsigned
+          path: |
+            release/*.exe
+            release/*.zip
+          if-no-files-found: error
+      - name: Sign Windows artifacts with SignPath
+        if: steps.signpath.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_WINDOWS_SIGNING_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_WINDOWS_ARTIFACT_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-windows.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: release-signed
+      - name: Upload signed Windows artifacts
+        if: steps.signpath.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows
+          path: release-signed/*
+          if-no-files-found: error
+      - name: Upload Windows artifacts
+        if: steps.signpath.outputs.enabled != 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-windows
           path: |
             release/*.exe
             release/*.zip
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -77,9 +193,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-          merge-multiple: true
       - uses: softprops/action-gh-release@v3
         with:
           draft: true
           generate_release_notes: true
-          files: artifacts/*
+          files: |
+            artifacts/desktop-macos/*
+            artifacts/desktop-windows/*
