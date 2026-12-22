@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translate, type Language, type TKey } from './i18n'
-import { clearToken, getToken, preloadGoogleScript, revoke } from './lib/sync/auth'
 import { clearAll, db, type RecipeRecord } from './lib/storage/db'
 import { loadImageUrl } from './lib/domain/imageUrl'
 import { DEVICE_SETTINGS, saveDeviceSettings } from './lib/storage/deviceSettings'
-import { AuthError } from './lib/sync/drive'
+import { AuthError } from './lib/sync/types'
 import { NasLocalOnlyError, NasUnreachableError } from './lib/sync/nasHost'
 import { clearWebDirectoryHandle, pickNetworkFolder } from './lib/sync/networkPath'
 import { normalizeSftpConfig } from './lib/sync/sftp'
+import { normalizeWebDavConfig, WEBDAV_KEYCHAIN_SENTINEL } from './lib/sync/webDav'
 import {
   collectPlanRecipes,
   normalizeShopping,
@@ -51,16 +51,13 @@ export interface Recipe {
 export interface Settings {
   language: Language
   provider: Provider
+  webdavUrl: string
+  webdavUser: string
   sftpHost: string
   sftpPort: number
   sftpUser: string
   sftpPath: string
   networkPath: string
-  clientId: string
-  folderId: string
-  folderName: string
-  /** Client secret of the Google "Desktop app" OAuth client (desktop app only) */
-  clientSecret: string
   backupFrequency: BackupFrequency
   backupRetention: number
   backupDestination: BackupDestination
@@ -93,22 +90,20 @@ const DESKTOP_KEYCHAIN_SENTINEL = '__DESKTOP_KEYCHAIN__'
 
 function normalizeProvider(p: unknown): Provider {
   if (p === 'sftp' || p === 'network') return p
-  return 'google'
+  return 'webdav'
 }
 
 function loadSettings(stored: Partial<Settings>): Settings {
   const defaults: Settings = {
     language: navigator.language.startsWith('de') ? 'de' : 'en',
-    provider: 'google',
+    provider: 'webdav',
+    webdavUrl: '',
+    webdavUser: '',
     sftpHost: '',
     sftpPort: 22,
     sftpUser: '',
     sftpPath: '',
     networkPath: '',
-    clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '',
-    folderId: '',
-    folderName: '',
-    clientSecret: import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET ?? '',
     backupFrequency: 'off',
     backupRetention: 5,
     backupDestination: 'local',
@@ -124,7 +119,8 @@ function loadSettings(stored: Partial<Settings>): Settings {
   return {
     ...defaults,
     ...stored,
-    clientId: stored.clientId || defaults.clientId,
+    webdavUrl: typeof stored.webdavUrl === 'string' ? stored.webdavUrl : '',
+    webdavUser: typeof stored.webdavUser === 'string' ? stored.webdavUser : '',
     provider: normalizeProvider(stored.provider),
     sftpPort: Number.isInteger(stored.sftpPort) && (stored.sftpPort ?? 0) > 0 ? stored.sftpPort! : 22,
     backupFrequency: isBackupFrequency(stored.backupFrequency) ? stored.backupFrequency : defaults.backupFrequency,
@@ -174,6 +170,9 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   const sftpPassword = useRef('')
   const [hasSftpPassword, setHasSftpPassword] = useState(false)
   const hasDesktopKeychainPassword = useRef(false)
+  const webdavPassword = useRef('')
+  const [hasWebDavPassword, setHasWebDavPassword] = useState(false)
+  const hasDesktopWebDavPassword = useRef(false)
   const buildTarget = useCallback(async (s: Settings, interactive: boolean): Promise<SyncTarget | null> => {
     if (s.provider === 'sftp') {
       const pw = sftpPassword.current || (hasDesktopKeychainPassword.current ? DESKTOP_KEYCHAIN_SENTINEL : '')
@@ -193,8 +192,16 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       if (!s.networkPath) return null
       return { provider: 'network', folderPath: s.networkPath, interactive }
     }
-    const token = await getToken(s, interactive)
-    return token ? { provider: 'google', token, folderId: s.folderId } : null
+    const pw = webdavPassword.current || (hasDesktopWebDavPassword.current ? WEBDAV_KEYCHAIN_SENTINEL : '')
+    if (!s.webdavUrl || !s.webdavUser || !pw) return null
+    return {
+      provider: 'webdav',
+      config: {
+        url: s.webdavUrl,
+        user: s.webdavUser,
+        password: pw,
+      },
+    }
   }, [])
   const syncAgain = useRef(false)
   const syncTimer = useRef<number | undefined>(undefined)
@@ -266,12 +273,12 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
           ? Boolean(s.sftpHost && s.sftpUser && s.sftpPath)
           : s.provider === 'network'
             ? Boolean(s.networkPath)
-            : Boolean(s.clientId && s.folderId)
+            : Boolean(s.webdavUrl && s.webdavUser)
       if (!configured) {
         setSync((p) => ({ ...p, status: 'local' }))
         return
       }
-      if (s.provider === 'google' && !navigator.onLine) {
+      if (s.provider === 'webdav' && !navigator.onLine) {
         setSync((p) => ({ ...p, status: 'offline' }))
         return
       }
@@ -306,8 +313,11 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
           } else if (s.provider === 'network') {
             setSync((p) => ({ ...p, status: 'signedOut', targetMismatch: false }))
           } else {
-            clearToken()
-            setSync((p) => ({ ...p, status: 'signedOut', targetMismatch: false }))
+            webdavPassword.current = ''
+            hasDesktopWebDavPassword.current = false
+            setHasWebDavPassword(false)
+            void window.desktop?.webdav?.clearPassword().catch(() => {})
+            setSync((p) => ({ ...p, status: 'error', error: translate(s.language, 'webdavAuthError'), targetMismatch: false }))
           }
         } else {
           const mismatch = e instanceof TargetMismatch
@@ -379,13 +389,17 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
         hasDesktopKeychainPassword.current = saved
         setHasSftpPassword(saved)
       }
+      if (window.desktop?.webdav) {
+        const saved = await window.desktop.webdav.hasPassword().catch(() => false)
+        hasDesktopWebDavPassword.current = saved
+        setHasWebDavPassword(saved)
+      }
       await reload()
       await runSync(false)
       checkScheduledBackup()
     }
     void init().catch((error: unknown) =>
       setSync(p => ({ ...p, status: 'error', error: error instanceof Error ? error.message : String(error) })))
-    if (settingsRef.current.provider === 'google' && settingsRef.current.clientId) preloadGoogleScript().catch(() => {})
     const onWake = () => {
       void runSync(false)
       checkScheduledBackup()
@@ -413,11 +427,13 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
-      const connectionChange = ['folderId', 'clientId', 'clientSecret', 'provider', 'sftpHost', 'sftpPort', 'sftpUser', 'sftpPath', 'networkPath'].some(k => k in patch)
+      const connectionChange = ['webdavUrl', 'webdavUser', 'provider', 'sftpHost', 'sftpPort', 'sftpUser', 'sftpPath', 'networkPath'].some(k => k in patch)
       if (connectionChange && syncing.current) return
       if (patch.provider) {
         sftpPassword.current = ''
         if (!hasDesktopKeychainPassword.current) setHasSftpPassword(false)
+        webdavPassword.current = ''
+        if (!hasDesktopWebDavPassword.current) setHasWebDavPassword(false)
       }
       const next = { ...settingsRef.current, ...patch }
       settingsRef.current = next
@@ -425,7 +441,6 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       void saveDeviceSettings(next).catch((error: unknown) =>
         setSync({ status: 'error', conflicts: [], error: error instanceof Error ? error.message : String(error) }))
       if (SYNCED_KEYS.some((k) => k in patch)) void saveDoc('settings', pickSyncedSettings(next))
-      if (patch.clientId) preloadGoogleScript().catch(() => {})
       if (connectionChange) {
         setSync({ status: 'local', conflicts: [] })
         void runSync(false)
@@ -435,6 +450,20 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
   )
 
   const connect = useCallback(() => runSync(true), [runSync])
+  const connectWebDav = async (url: string, user: string, password: string) => {
+    if (settingsRef.current.provider !== 'webdav' || syncing.current) return
+    const normalized = normalizeWebDavConfig({ url, user, password })
+    webdavPassword.current = normalized.password
+    setHasWebDavPassword(true)
+    if (window.desktop?.webdav) {
+      await window.desktop.webdav.savePassword(normalized.password)
+      hasDesktopWebDavPassword.current = true
+    }
+    updateSettings({
+      webdavUrl: normalized.url,
+      webdavUser: normalized.user,
+    })
+  }
   const connectSftp = async (host: string, port: number, user: string, password: string, remotePath: string) => {
     if (settingsRef.current.provider !== 'sftp' || syncing.current) return
     const normalized = normalizeSftpConfig({ host, port, user, password, remotePath })
@@ -467,11 +496,6 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     return picked.path
   }
 
-  const getAccessToken = useCallback(
-    (interactive: boolean) => getToken(settingsRef.current, interactive),
-    [],
-  )
-
   const disconnect = useCallback(async () => {
     if (syncing.current) return
     const s = settingsRef.current
@@ -485,7 +509,10 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       updateSettings({ networkPath: '' })
       return
     } else {
-      revoke()
+      webdavPassword.current = ''
+      hasDesktopWebDavPassword.current = false
+      setHasWebDavPassword(false)
+      await window.desktop?.webdav?.clearPassword().catch(() => {})
     }
     setSync((p) => ({ ...p, status: 'signedOut' }))
   }, [updateSettings])
@@ -701,6 +728,8 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     sync,
     pending,
     connect,
+    connectWebDav,
+    hasWebDavPassword,
     connectSftp,
     hasSftpPassword,
     connectNetworkPath,
@@ -712,7 +741,6 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       await runSync(true)
     },
     syncNow: () => runSync(true),
-    getAccessToken,
     recipes,
     recipeMap,
     allTags,

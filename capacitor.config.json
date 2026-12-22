@@ -1,10 +1,5 @@
 {
   "appId": "de.smuttje.app",
   "appName": "Smuttje",
-  "webDir": "dist",
-  "plugins": {
-    "SocialLogin": {
-      "providers": { "google": true, "facebook": false, "apple": false, "twitter": false }
-    }
-  }
+  "webDir": "dist"
 }

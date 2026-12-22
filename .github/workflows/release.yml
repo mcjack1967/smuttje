@@ -54,8 +54,6 @@ jobs:
       - name: Build macOS Desktop
         shell: bash
         env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_DESKTOP_CLIENT_ID }}
-          VITE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_DESKTOP_CLIENT_SECRET }}
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
         run: |
@@ -94,8 +92,6 @@ jobs:
       - name: Build Windows Desktop
         shell: bash
         env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_DESKTOP_CLIENT_ID }}
-          VITE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_DESKTOP_CLIENT_SECRET }}
           WIN_CERT_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CERT_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
@@ -136,8 +132,6 @@ jobs:
           java-version: '21'
       - run: npm ci
       - run: npm run cap:sync:android
-        env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
       - name: Build signed release APK (if keystore configured) or debug APK
         env:
           VERSION: ${{ needs.test.outputs.version }}
@@ -189,8 +183,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run cap:sync:ios
-        env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_IOS_CLIENT_ID }}
       - name: Cache Swift packages
         id: spm-cache
         uses: actions/cache@v5

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearAll, db } from '../storage/db'
-import { AuthError } from './drive'
+import { AuthError } from './types'
 import { NasLocalOnlyError, NasUnreachableError } from './nasHost'
 import { NetworkPathDrive, type NetworkPathTransport } from './networkPath'
 import { SftpDrive, type SftpConfig, type SftpTransport } from './sftp'
