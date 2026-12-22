@@ -1,10 +1,14 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
-// Bridge used by src/lib/sync/desktopAuth.ts, sftp.ts, and networkPath.ts
+// Bridge used by src/lib/sync/desktop.ts, webDav.ts, sftp.ts, and networkPath.ts
 contextBridge.exposeInMainWorld('desktop', {
   printRecipe: (html) => ipcRenderer.invoke('recipe:print', html),
-  getToken: (options) => ipcRenderer.invoke('auth:getToken', options),
-  signOut: (provider) => ipcRenderer.invoke('auth:signOut', provider),
+  webdav: {
+    savePassword: (password) => ipcRenderer.invoke('webdav:savePassword', password),
+    hasPassword: () => ipcRenderer.invoke('webdav:hasPassword'),
+    clearPassword: () => ipcRenderer.invoke('webdav:clearPassword'),
+    request: (req) => ipcRenderer.invoke('webdav:request', req),
+  },
   sftp: {
     savePassword: (password) => ipcRenderer.invoke('sftp:savePassword', password),
     hasPassword: () => ipcRenderer.invoke('sftp:hasPassword'),

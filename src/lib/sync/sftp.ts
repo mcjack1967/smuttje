@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { basename, dirname } from '../domain/paths'
-import { AuthError, type Drive, type DriveFile, type RemoteEntry } from './drive'
+import { AuthError, type DriveFile, type RemoteDrive, type RemoteEntry } from './types'
 import {
   isUnreachableError,
   mimeTypeForPath,
@@ -193,7 +193,7 @@ export class SftpDrive {
     }
   }
 
-  async upload({ id, name, parentId, mimeType, body }: Parameters<Drive['upload']>[0]): Promise<DriveFile> {
+  async upload({ id, name, parentId, mimeType, body }: Parameters<RemoteDrive['upload']>[0]): Promise<DriveFile> {
     const safeName = validateRelativeSegment(name)
     const relPath = id ?? (parentId ? `${parentId}/${safeName}` : safeName)
     const data = typeof body === 'string'

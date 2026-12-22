@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import { hasValidToken } from '../../lib/sync/auth'
-import { isDesktop } from '../../lib/sync/desktopAuth'
-import { Drive, parseFolderId, type DriveFile } from '../../lib/sync/drive'
+import { isDesktop } from '../../lib/sync/desktop'
 import { NasLocalOnlyError } from '../../lib/sync/nasHost'
 import { isNetworkPathSupported } from '../../lib/sync/networkPath'
 import { isSftpSupported } from '../../lib/sync/sftp'
@@ -14,59 +12,24 @@ interface CloudSyncPanelProps {
 
 export function CloudSyncPanel({ onMessage }: CloudSyncPanelProps) {
   const store = useStore()
-  const { t, settings, updateSettings, sync, pending, connect, disconnect, syncNow, getAccessToken } = store
-  const [clientId, setClientId] = useState(settings.clientId)
+  const { t, settings, updateSettings, sync, pending, disconnect, syncNow } = store
+  const [webdavUrl, setWebdavUrl] = useState(settings.webdavUrl)
+  const [webdavUser, setWebdavUser] = useState(settings.webdavUser)
+  const [webdavPassword, setWebdavPassword] = useState('')
   const [sftpHost, setSftpHost] = useState(settings.sftpHost)
   const [sftpPort, setSftpPort] = useState(String(settings.sftpPort || 22))
   const [sftpUser, setSftpUser] = useState(settings.sftpUser)
   const [sftpPath, setSftpPath] = useState(settings.sftpPath)
   const [sftpPassword, setSftpPassword] = useState('')
   const [networkPathInput, setNetworkPathInput] = useState(settings.networkPath)
-  const [clientSecret, setClientSecret] = useState(settings.clientSecret)
-  const [folderInput, setFolderInput] = useState('')
-  const [folders, setFolders] = useState<DriveFile[] | null>(null)
-  const [busy, setBusy] = useState(false)
 
   const desktop = isDesktop()
-  const isGoogle = settings.provider === 'google'
+  const isWebDav = settings.provider === 'webdav'
   const isSftp = settings.provider === 'sftp'
   const isNetwork = settings.provider === 'network'
   const sftpAvailable = isSftpSupported()
   const networkAvailable = isNetworkPathSupported()
-  const configured = settings.clientId
-  const working = busy || sync.status === 'syncing'
-  const signedIn = hasValidToken() && sync.status !== 'signedOut'
-
-  const withDrive = async (fn: (d: Drive) => Promise<void>) => {
-    onMessage('')
-    try {
-      setBusy(true)
-      const token = await getAccessToken(true)
-      if (!token) return
-      await fn(new Drive(token))
-    } catch (e) {
-      onMessage(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const findFolder = () =>
-    withDrive(async (drive) => {
-      const input = folderInput.trim()
-      const looksLikeId = /folders\/|^[\w-]{20,}$/.test(input)
-      if (looksLikeId) {
-        const f = await drive.get(parseFolderId(input))
-        setFolders([f])
-      } else {
-        setFolders(await drive.findFolders(input || 'Rezepte'))
-      }
-    })
-
-  const chooseFolder = (f: DriveFile) => {
-    updateSettings({ folderId: f.id, folderName: f.name })
-    setFolders(null)
-  }
+  const working = sync.status === 'syncing'
 
   const statusText = () => {
     switch (sync.status) {
@@ -91,7 +54,7 @@ export function CloudSyncPanel({ onMessage }: CloudSyncPanelProps) {
     ? store.hasSftpPassword && Boolean(settings.sftpHost && settings.sftpUser && settings.sftpPath)
     : isNetwork
       ? Boolean(settings.networkPath)
-      : Boolean(settings.folderId)
+      : store.hasWebDavPassword && Boolean(settings.webdavUrl && settings.webdavUser)
 
   return (
     <section className="panel">
@@ -102,19 +65,78 @@ export function CloudSyncPanel({ onMessage }: CloudSyncPanelProps) {
           disabled={working}
           value={settings.provider}
           onChange={(e) => {
-            setFolders(null)
             onMessage('')
+            setWebdavPassword('')
             setSftpPassword('')
             const next = e.target.value as Provider
-            updateSettings({ provider: next === 'sftp' || next === 'network' ? next : 'google' })
+            updateSettings({ provider: next === 'sftp' || next === 'network' ? next : 'webdav' })
           }}
         >
-          <option value="google">Google Drive</option>
+          <option value="webdav">{t('providerWebdav')}</option>
           <option value="sftp">{t('providerSftp')}</option>
           <option value="network">{t('providerNetwork')}</option>
         </select>
         <small className="muted">{t('switchHint')}</small>
       </label>
+
+      {isWebDav && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            onMessage('')
+            try {
+              await store.connectWebDav(webdavUrl, webdavUser, webdavPassword)
+              setWebdavPassword('')
+            } catch (error) {
+              onMessage(error instanceof Error ? error.message : String(error))
+            }
+          }}
+        >
+          <label className="field">
+            {t('webdavUrl')}
+            <input
+              type="url"
+              required
+              placeholder="https://app.koofr.net/dav/Koofr/Rezepte"
+              disabled={working || store.hasWebDavPassword}
+              value={webdavUrl}
+              onChange={(e) => setWebdavUrl(e.target.value)}
+            />
+            <small className="muted">{t('webdavUrlHint')}</small>
+          </label>
+          <label className="field">
+            {t('webdavUser')}
+            <input
+              required
+              autoComplete="username"
+              disabled={working || store.hasWebDavPassword}
+              value={webdavUser}
+              onChange={(e) => setWebdavUser(e.target.value)}
+            />
+          </label>
+          {store.hasWebDavPassword ? (
+            <button className="btn ghost" type="button" disabled={working} onClick={() => void disconnect()}>
+              {t('disconnect')}
+            </button>
+          ) : (
+            <>
+              <label className="field">
+                {t('webdavPassword')}
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  disabled={working}
+                  value={webdavPassword}
+                  onChange={(e) => setWebdavPassword(e.target.value)}
+                />
+                <small className="muted">{desktop ? t('webdavDesktopHint') : t('webdavSessionHint')}</small>
+              </label>
+              <button className="btn primary" disabled={working}>{t('connectWebdav')}</button>
+            </>
+          )}
+        </form>
+      )}
 
       {isSftp && (
         sftpAvailable ? (
@@ -292,83 +314,6 @@ export function CloudSyncPanel({ onMessage }: CloudSyncPanelProps) {
         ) : (
           <p className="muted">{t('networkUnsupported')}</p>
         )
-      )}
-
-      {isGoogle && (
-        <label className="field">
-          {desktop ? t('clientIdDesktop') : t('clientId')}
-          <input
-            value={clientId}
-            disabled={working}
-            placeholder="1234-abc.apps.googleusercontent.com"
-            onChange={(e) => setClientId(e.target.value)}
-            onBlur={() => clientId !== settings.clientId && updateSettings({ clientId: clientId.trim() })}
-          />
-          <small className="muted">{desktop ? t('clientIdDesktopHint') : t('clientIdHint')}</small>
-        </label>
-      )}
-
-      {isGoogle && desktop && (
-        <label className="field">
-          {t('clientSecret')}
-          <input
-            type="password"
-            value={clientSecret}
-            disabled={working}
-            autoComplete="off"
-            onChange={(e) => setClientSecret(e.target.value)}
-            onBlur={() => clientSecret !== settings.clientSecret && updateSettings({ clientSecret: clientSecret.trim() })}
-          />
-        </label>
-      )}
-
-      {isGoogle && configured && (
-        <div className="toolbar">
-          {signedIn ? (
-            <>
-              <span className="ok">✓ {t('connected')}</span>
-              <button className="btn ghost" disabled={working} onClick={() => void disconnect().catch((e) => onMessage(String(e)))}>
-                {t('disconnect')}
-              </button>
-            </>
-          ) : (
-            <button className="btn primary" disabled={working} onClick={() => void (settings.folderId ? connect() : withDrive(async () => {}))}>
-              {t('connect')}
-            </button>
-          )}
-        </div>
-      )}
-
-      {isGoogle && settings.clientId && (
-        <div className="field">
-          {t('folder')}
-          <small className="muted">
-            {settings.folderId ? t('currentFolder', { name: settings.folderName || settings.folderId }) : t('noFolder')}
-          </small>
-          <div className="add-row">
-            <input value={folderInput} placeholder={t('folderHint')} onChange={(e) => setFolderInput(e.target.value)} />
-            <button className="btn" disabled={working} onClick={() => void findFolder()}>
-              {t('searchFolder')}
-            </button>
-          </div>
-          {folders && (
-            <ul className="pick-list">
-              {folders.map((f) => (
-                <li key={f.id}>
-                  <button disabled={working} onClick={() => chooseFolder(f)}>
-                    <strong>📁 {f.name}</strong>
-                    <small>{f.id}</small>
-                  </button>
-                </li>
-              ))}
-              <li>
-                <button disabled={working} onClick={() => void withDrive(async (d) => chooseFolder(await d.createFolder('Rezepte')))}>
-                  <strong>➕ {t('createFolder')}</strong>
-                </button>
-              </li>
-            </ul>
-          )}
-        </div>
       )}
 
       <p className="muted">

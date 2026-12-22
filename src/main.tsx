@@ -8,12 +8,8 @@ import '@fontsource/source-code-pro/latin-500.css'
 import './index.css'
 import App from './App.tsx'
 import { Capacitor } from '@capacitor/core'
-import { installDesktopAuth, isDesktop } from './lib/sync/desktopAuth'
-import { installNativeAuth } from './lib/sync/nativeAuth'
+import { isDesktop } from './lib/sync/desktop'
 import { readDeviceSettings } from './lib/storage/deviceSettings'
-
-if (isDesktop()) installDesktopAuth()
-else if (Capacitor.isNativePlatform()) installNativeAuth()
 
 if (!isDesktop() && !Capacitor.isNativePlatform()) {
   void import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true }))

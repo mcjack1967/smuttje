@@ -6,7 +6,7 @@ import {
   isLocalBackupFolderPickable,
   normalizeRetention,
 } from '../../lib/storage/backup'
-import { isDesktop } from '../../lib/sync/desktopAuth'
+import { isDesktop } from '../../lib/sync/desktop'
 import { useStore } from '../../store'
 
 interface LocalDataPanelProps {
