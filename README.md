@@ -177,7 +177,7 @@ The same web app runs as a native desktop app (`electron/`). Google sign-in uses
    - macOS installers (`.dmg` + `.zip`): `npm run desktop:dist:mac` (set `CSC_IDENTITY_AUTO_DISCOVERY=false` if building unsigned locally)
    - Windows portable ZIP (works on Apple Silicon without Rosetta): `npm run desktop:build:win` → `release/Smuttje-Windows-<version>.zip`
    - Windows NSIS `.exe` installer + ZIP: `npm run desktop:dist:win` (natively on Windows, or on Apple Silicon with Rosetta)
-4. **GitHub Releases (`.github/workflows/release-desktop.yml`):** Push a version tag (e.g. `git tag v0.0.8 && git push origin v0.0.8`) or trigger the workflow manually. It builds macOS (`.dmg`/`.zip` for arm64 + x64) and Windows (`.exe`/`.zip` for x64) and attaches them to a draft GitHub Release.
+4. **GitHub Releases (`.github/workflows/release.yml`):** Push to `main` or trigger the workflow manually. It builds macOS (`.dmg`/`.zip` for arm64 + x64), Windows (`.exe`/`.zip` for x64), Android (`.apk`), and iOS (`.ipa`), generates `SHA256SUMS.txt`, and publishes a GitHub Release tagged `v<version>`.
    - **macOS signing & notarization (optional secrets):** `MAC_CSC_LINK` (base64 `.p12` Developer ID Application cert), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
    - **Windows signing (optional secrets):** `WIN_CSC_LINK` (base64 `.pfx`/`.p12`), `WIN_CSC_KEY_PASSWORD`. Without signing secrets, unsigned installers are built automatically.
 
