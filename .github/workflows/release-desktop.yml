@@ -78,6 +78,9 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          (cd artifacts && find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS.txt)
       - uses: softprops/action-gh-release@v3
         with:
           draft: true

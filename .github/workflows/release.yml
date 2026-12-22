@@ -261,13 +261,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+      - name: Generate SHA-256 checksums
+        run: |
+          mkdir -p release-files
+          cp artifacts/macos-desktop/* artifacts/windows-desktop/* artifacts/android-app/* artifacts/ios-app/* release-files/
+          (cd release-files && find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS.txt)
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.test.outputs.version }}
           name: Smuttje v${{ needs.test.outputs.version }}
           generate_release_notes: true
-          files: |
-            artifacts/macos-desktop/*
-            artifacts/windows-desktop/*
-            artifacts/android-app/*
-            artifacts/ios-app/*
+          files: release-files/*
