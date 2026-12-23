@@ -7,7 +7,14 @@ import { AuthError } from './lib/sync/types'
 import { NasLocalOnlyError, NasUnreachableError } from './lib/sync/nasHost'
 import { clearWebDirectoryHandle, pickNetworkFolder } from './lib/sync/networkPath'
 import { normalizeSftpConfig } from './lib/sync/sftp'
-import { normalizeWebDavConfig, WEBDAV_KEYCHAIN_SENTINEL } from './lib/sync/webDav'
+import {
+  clearWebDavPassword,
+  hasSecureWebDavStorage,
+  hasStoredWebDavPassword,
+  normalizeWebDavConfig,
+  saveWebDavPassword,
+  WEBDAV_KEYCHAIN_SENTINEL,
+} from './lib/sync/webDav'
 import {
   collectPlanRecipes,
   normalizeShopping,
@@ -316,7 +323,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
             webdavPassword.current = ''
             hasDesktopWebDavPassword.current = false
             setHasWebDavPassword(false)
-            void window.desktop?.webdav?.clearPassword().catch(() => {})
+            void clearWebDavPassword()
             setSync((p) => ({ ...p, status: 'error', error: translate(s.language, 'webdavAuthError'), targetMismatch: false }))
           }
         } else {
@@ -389,8 +396,8 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
         hasDesktopKeychainPassword.current = saved
         setHasSftpPassword(saved)
       }
-      if (window.desktop?.webdav) {
-        const saved = await window.desktop.webdav.hasPassword().catch(() => false)
+      if (hasSecureWebDavStorage()) {
+        const saved = await hasStoredWebDavPassword()
         hasDesktopWebDavPassword.current = saved
         setHasWebDavPassword(saved)
       }
@@ -455,8 +462,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
     const normalized = normalizeWebDavConfig({ url, user, password })
     webdavPassword.current = normalized.password
     setHasWebDavPassword(true)
-    if (window.desktop?.webdav) {
-      await window.desktop.webdav.savePassword(normalized.password)
+    if (await saveWebDavPassword(normalized.password)) {
       hasDesktopWebDavPassword.current = true
     }
     updateSettings({
@@ -512,7 +518,7 @@ function useStoreImpl(initialSettings: Partial<Settings>) {
       webdavPassword.current = ''
       hasDesktopWebDavPassword.current = false
       setHasWebDavPassword(false)
-      await window.desktop?.webdav?.clearPassword().catch(() => {})
+      await clearWebDavPassword()
     }
     setSync((p) => ({ ...p, status: 'signedOut' }))
   }, [updateSettings])

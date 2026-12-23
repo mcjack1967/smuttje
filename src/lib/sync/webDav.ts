@@ -102,6 +102,9 @@ const capacitorTransport: WebDavTransport = async (req) => {
 }
 
 interface NativeWebDavPlugin {
+  savePassword(options: { password: string }): Promise<void>
+  hasPassword(): Promise<{ hasPassword: boolean }>
+  clearPassword(): Promise<void>
   request(options: {
     url: string
     method: string
@@ -112,6 +115,43 @@ interface NativeWebDavPlugin {
 }
 
 const NativeWebDav = registerPlugin<NativeWebDavPlugin>('WebDav')
+
+export function hasSecureWebDavStorage(): boolean {
+  if (typeof window !== 'undefined' && Boolean(window.desktop?.webdav)) return true
+  return Capacitor.getPlatform() === 'android'
+}
+
+export async function saveWebDavPassword(password: string): Promise<boolean> {
+  if (typeof window !== 'undefined' && window.desktop?.webdav) {
+    await window.desktop.webdav.savePassword(password)
+    return true
+  }
+  if (Capacitor.getPlatform() === 'android') {
+    await NativeWebDav.savePassword({ password })
+    return true
+  }
+  return false
+}
+
+export async function hasStoredWebDavPassword(): Promise<boolean> {
+  if (typeof window !== 'undefined' && window.desktop?.webdav) {
+    return window.desktop.webdav.hasPassword().catch(() => false)
+  }
+  if (Capacitor.getPlatform() === 'android') {
+    return NativeWebDav.hasPassword().then((res) => Boolean(res.hasPassword)).catch(() => false)
+  }
+  return false
+}
+
+export async function clearWebDavPassword(): Promise<void> {
+  if (typeof window !== 'undefined' && window.desktop?.webdav) {
+    await window.desktop.webdav.clearPassword().catch(() => {})
+    return
+  }
+  if (Capacitor.getPlatform() === 'android') {
+    await NativeWebDav.clearPassword().catch(() => {})
+  }
+}
 
 const androidWebDavTransport: WebDavTransport = async (req) => {
   const isBinary = req.body instanceof Uint8Array
