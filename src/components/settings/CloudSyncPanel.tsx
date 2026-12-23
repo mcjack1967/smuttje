@@ -4,6 +4,7 @@ import { NasLocalOnlyError } from '../../lib/sync/nasHost'
 import { isNetworkPathSupported } from '../../lib/sync/networkPath'
 import { isSftpSupported } from '../../lib/sync/sftp'
 import type { Provider } from '../../lib/sync/sync'
+import { hasSecureWebDavStorage } from '../../lib/sync/webDav'
 import { useStore } from '../../store'
 
 interface CloudSyncPanelProps {
@@ -130,7 +131,7 @@ export function CloudSyncPanel({ onMessage }: CloudSyncPanelProps) {
                   value={webdavPassword}
                   onChange={(e) => setWebdavPassword(e.target.value)}
                 />
-                <small className="muted">{desktop ? t('webdavDesktopHint') : t('webdavSessionHint')}</small>
+                <small className="muted">{hasSecureWebDavStorage() ? t('webdavDesktopHint') : t('webdavSessionHint')}</small>
               </label>
               <button className="btn primary" disabled={working}>{t('connectWebdav')}</button>
             </>
