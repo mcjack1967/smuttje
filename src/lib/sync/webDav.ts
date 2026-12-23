@@ -1,4 +1,4 @@
-import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { AuthError, type DriveFile, type RemoteDrive, type RemoteEntry, type UploadOptions } from './types'
 
 const DAV_NS = 'DAV:'
@@ -101,6 +101,40 @@ const capacitorTransport: WebDavTransport = async (req) => {
   }
 }
 
+interface NativeWebDavPlugin {
+  request(options: {
+    url: string
+    method: string
+    headers: Record<string, string>
+    body?: string
+    bodyIsBase64?: boolean
+  }): Promise<{ status: number; headers: Record<string, string>; body: string }>
+}
+
+const NativeWebDav = registerPlugin<NativeWebDavPlugin>('WebDav')
+
+const androidWebDavTransport: WebDavTransport = async (req) => {
+  const isBinary = req.body instanceof Uint8Array
+  const body =
+    req.body === undefined
+      ? undefined
+      : req.body instanceof Uint8Array
+        ? bytesToBase64(req.body)
+        : req.body
+  const res = await NativeWebDav.request({
+    url: req.url,
+    method: req.method,
+    headers: req.headers,
+    body,
+    bodyIsBase64: isBinary,
+  })
+  return {
+    status: res.status,
+    headers: lowerHeaders(res.headers ?? {}),
+    body: res.body ? base64ToBytes(res.body) : new Uint8Array(),
+  }
+}
+
 function resolveTransport(transport?: WebDavTransport): WebDavTransport {
   if (transport) return transport
   if (typeof window !== 'undefined' && window.desktop?.webdav) {
@@ -114,6 +148,7 @@ function resolveTransport(transport?: WebDavTransport): WebDavTransport {
       }
     }
   }
+  if (Capacitor.getPlatform() === 'android') return androidWebDavTransport
   if (Capacitor.isNativePlatform()) return capacitorTransport
   return fetchTransport
 }
